@@ -64,8 +64,8 @@ tailscale serve --bg 8080
 
 ```bash
 composer install
-cp .env.example .env   # для локальной разработки поставь DB_CONNECTION=sqlite
-php artisan key:generate
+cp .env.example .env   # для разработки поставь APP_ENV=local и DB_CONNECTION=sqlite
+php artisan key:generate --force
 php artisan migrate
 php artisan test
 ```
