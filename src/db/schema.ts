@@ -270,3 +270,40 @@ export const logins = sqliteTable('logins', {
 
 export type Site = typeof sites.$inferSelect;
 export type Login = typeof logins.$inferSelect;
+
+/** Accounts the owner connected (Google for now). The refresh token is sealed with the vault key. */
+export const connections = sqliteTable(
+  'connections',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider', { enum: ['google'] }).notNull(),
+    account: text('account').notNull(),
+    refreshToken: text('refresh_token').notNull(),
+    scopes: text('scopes').notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('connections_user_provider').on(t.userId, t.provider)],
+);
+
+/** Phones and browsers that asked for push notifications. */
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  ...timestamps,
+});
+
+/** Small app-wide values the app makes for itself, such as the push keys. */
+export const appValues = sqliteTable('app_values', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
+export type Connection = typeof connections.$inferSelect;

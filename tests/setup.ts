@@ -3,6 +3,9 @@ import { useModel } from '../src/ai/model.ts';
 import { openDb, useDb } from '../src/db/index.ts';
 import { useMailer } from '../src/mail.ts';
 import { useBrowser } from '../src/browser/index.ts';
+import { forgetAccessTokens } from '../src/google/oauth.ts';
+import { useHttp } from '../src/http.ts';
+import { resetPushKeys, usePushSender } from '../src/push.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -14,4 +17,8 @@ afterEach(() => {
   useModel(undefined);
   useMailer(undefined);
   useBrowser(undefined);
+  useHttp(undefined);
+  usePushSender(undefined);
+  forgetAccessTokens();
+  resetPushKeys();
 });

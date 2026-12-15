@@ -7,6 +7,7 @@ export function Layout(props: { title?: string; user?: { name: string }; active?
     ['/tasks', 'Задачи', 'tasks'],
     ['/memory', 'Память', 'memory'],
     ['/vault', 'Сайты и логины', 'vault'],
+    ['/connections', 'Почта и уведомления', 'connections'],
     ['/settings', 'Настройки', 'settings'],
   ] as const;
   return (

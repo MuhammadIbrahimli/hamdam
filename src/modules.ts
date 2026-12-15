@@ -1,3 +1,4 @@
 // Feature modules register their tools, pages and notifiers on import.
 // Keep this list in the order the features were added.
 import './web/vault.tsx';
+import './web/connections.tsx';

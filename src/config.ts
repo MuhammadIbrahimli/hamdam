@@ -69,6 +69,12 @@ const schema = z.object({
   /** Optional path to a Chrome or Chromium to use instead of Playwright's own. */
   HAMDAM_BROWSER_PATH: z.string().optional(),
 
+  /** A Google Cloud OAuth client (Web application) for Gmail; see README. */
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  /** Contact for push services, as mailto: or https: (required by web push). */
+  PUSH_CONTACT: z.string().default('mailto:owner@example.com'),
+
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),
 });

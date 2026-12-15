@@ -112,3 +112,43 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   });
   form.querySelectorAll('[data-key]').forEach((button) => button.addEventListener('click', () => send({ key: button.dataset.key })));
 })();
+
+// Phone notifications: subscribe this device with the server's push key.
+(() => {
+  const box = document.getElementById('push');
+  if (!box) return;
+  const status = box.querySelector('[data-push-status]');
+  const say = (text) => (status.textContent = text);
+  const post = (url, body) =>
+    fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const keyBytes = (base64) => {
+    const raw = atob((base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+  };
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    say('Этот браузер не умеет уведомления. На iPhone добавь Hamdam на экран Домой.');
+    return;
+  }
+  box.querySelector('[data-push="on"]').addEventListener('click', async () => {
+    try {
+      if ((await Notification.requestPermission()) !== 'granted') return say('Уведомления запрещены в настройках браузера.');
+      const reg = await navigator.serviceWorker.ready;
+      const sub =
+        (await reg.pushManager.getSubscription()) ||
+        (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(box.dataset.key) }));
+      const res = await post('/push/subscribe', sub.toJSON());
+      say(res.ok ? 'Готово, уведомления включены здесь.' : 'Сервер не принял подписку.');
+    } catch (e) {
+      say('Не получилось включить: ' + e.message);
+    }
+  });
+  box.querySelector('[data-push="off"]').addEventListener('click', async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await post('/push/unsubscribe', { endpoint: sub.endpoint });
+      await sub.unsubscribe();
+    }
+    say('Здесь уведомления выключены.');
+  });
+})();
