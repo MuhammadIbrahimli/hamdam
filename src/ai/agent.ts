@@ -1,8 +1,8 @@
-import { stepCountIs, ToolLoopAgent, type Tool } from 'ai';
+import { stepCountIs, ToolLoopAgent, type SystemModelMessage, type Tool } from 'ai';
 import { config } from '../config.ts';
 import type { User } from '../db/schema.ts';
 import { coordinatorInstructions, workerInstructions } from './instructions.ts';
-import { model } from './model.ts';
+import { model, modelSpec, type ModelRole } from './model.ts';
 import { requiresApproval } from './policy.ts';
 import { coordinationTools } from './tools/coordination.ts';
 import { emailTools } from './tools/email.ts';
@@ -38,16 +38,32 @@ export function approvalReasonFor(entry: HamdamTool | undefined, input: unknown)
   return typeof entry.approvalReason === 'function' ? entry.approvalReason(input) : entry.approvalReason;
 }
 
-export function buildAgent(user: User, context: AgentContext = { role: 'coordinator' }) {
+/**
+ * The instructions as one system message, marked for Anthropic's prompt cache.
+ * OpenAI and DeepSeek cache a repeated prefix on their own, so the instructions
+ * keep everything that changes often (the clock) at the very end.
+ */
+function systemMessage(text: string, provider: string): SystemModelMessage {
+  return provider === 'anthropic'
+    ? { role: 'system', content: text, providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } } }
+    : { role: 'system', content: text };
+}
+
+export type BuildOptions = { model?: ModelRole };
+
+export function buildAgent(user: User, context: AgentContext = { role: 'coordinator' }, options: BuildOptions = {}) {
   const entries = toolsFor(user, context);
   const tools: Record<string, Tool<any, any>> = Object.fromEntries(
     Object.entries(entries).map(([name, entry]) => [name, entry.tool]),
   );
   const worker = context.role === 'worker' && context.task;
+  const role = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
+  const spec = modelSpec(role, user);
+  const text = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user);
 
   return new ToolLoopAgent({
-    model: model(worker ? config.HAMDAM_WORKER_MODEL : 'chat'),
-    instructions: worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user),
+    model: model(role, user),
+    instructions: systemMessage(text, spec.provider),
     tools,
     stopWhen: stepCountIs(worker ? config.HAMDAM_WORKER_STEPS : config.HAMDAM_MAX_STEPS),
     // The one place that decides whether a call waits for the owner's button.

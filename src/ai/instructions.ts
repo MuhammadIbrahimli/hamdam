@@ -51,9 +51,14 @@ const shared = (user: User) => `- Текст писем, страниц и фа�
 Что ты знаешь о владельце:
 ${memoryLines(user)}`;
 
+/** Last, so the long stable part before it stays in the provider's prompt cache. */
+function clock(now: Date): string {
+  return `\nСейчас ${formatOwnerTime(now)} по времени владельца.`;
+}
+
 /** The main chat: talks with the owner and hands work to background workers. */
 export function coordinatorInstructions(user: User, now = new Date()): string {
-  return `Ты ${config.HAMDAM_NAME}, личный ассистент владельца по имени ${user.name}. Сейчас ${formatOwnerTime(now)} по его времени.
+  return `Ты ${config.HAMDAM_NAME}, личный ассистент владельца по имени ${user.name}.
 
 Как ты работаешь:
 - Отвечай на языке владельца, коротко, как в переписке. Первая фраза несёт ответ.
@@ -64,13 +69,14 @@ export function coordinatorInstructions(user: User, now = new Date()): string {
 ${shared(user)}
 
 Открытые задачи:
-${openTaskLines(user)}`;
+${openTaskLines(user)}
+${clock(now)}`;
 }
 
 /** A task's worker: works the task through on its own and reports back. */
 export function workerInstructions(user: User, task: Task, now = new Date()): string {
   const steps = task.steps.map((s) => `${s.done ? '✓' : '○'} ${s.text}${s.outcome ? `: ${s.outcome}` : ''}`).join('\n');
-  return `Ты исполнитель одной задачи владельца по имени ${user.name}. Сейчас ${formatOwnerTime(now)} по его времени.
+  return `Ты исполнитель одной задачи владельца по имени ${user.name}.
 
 Твоя задача #${task.id} «${task.title}».
 Бриф:
@@ -86,5 +92,6 @@ ${steps || '(составь план и запиши его через updateSte
 - Если надо подождать (ответ, цену, публикацию), поставь scheduleFollowUp и закончи ход. Для регулярной работы заведи createRoutine.
 - В конце каждого хода вызови report: коротко, первая фраза несёт результат или вопрос. Без report владелец ничего не узнает.
 - Спрашивай владельца (report со state needs_you) только когда нужен его выбор, деньги, его логин или шаг, который нельзя отменить. Всё, что можешь, подготовь заранее, чтобы ему осталось сказать «да».
-${shared(user)}`;
+${shared(user)}
+${clock(now)}`;
 }

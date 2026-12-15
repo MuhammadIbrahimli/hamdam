@@ -21,6 +21,9 @@ export const users = sqliteTable('users', {
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
   autoApprove: text('auto_approve', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  /** "provider:model" picked on the settings page; empty means the .env default. */
+  modelMain: text('model_main'),
+  modelFast: text('model_fast'),
   ...timestamps,
 });
 

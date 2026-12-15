@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0677be2c-d23e-4bba-9142-adce19b3b43d",
+  "id": "48005be0-2000-48cd-a8cf-62b674073089",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "conversations": {
@@ -1034,6 +1034,20 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'[]'"
+        },
+        "model_main": {
+          "name": "model_main",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "model_fast": {
+          "name": "model_fast",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",

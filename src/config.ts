@@ -30,8 +30,10 @@ const schema = z.object({
   HAMDAM_MAX_STEPS: z.coerce.number().default(20),
   /** Steps a task worker may take in one run before it is resumed. */
   HAMDAM_WORKER_STEPS: z.coerce.number().default(30),
-  /** Which model the task workers use: the cheap chat model or the smart one. */
-  HAMDAM_WORKER_MODEL: z.enum(['chat', 'smart']).default('chat'),
+  /** Which model the task workers use: the main one or the cheap fast one. */
+  HAMDAM_WORKER_MODEL: z.enum(['main', 'fast']).default('main'),
+  /** Above this many prompt tokens a fast-model turn moves to the main model. */
+  HAMDAM_FAST_MAX_TOKENS: z.coerce.number().default(100_000),
   /** Runs per task per day; protects the API budget from a worker stuck in a loop. */
   HAMDAM_TASK_RUNS_PER_DAY: z.coerce.number().default(12),
   /** Background workers that may run at the same time. */
@@ -39,13 +41,19 @@ const schema = z.object({
   /** Shortest gap between two runs of a routine, in minutes. */
   HAMDAM_ROUTINE_MIN_MINUTES: z.coerce.number().default(15),
 
-  AI_PROVIDER: z.enum(['deepseek', 'openai-compatible']).default('deepseek'),
+  /**
+   * Models as "provider:model". Providers: openai, anthropic, deepseek, and
+   * custom (any OpenAI-compatible API at AI_BASE_URL). Main does the thinking:
+   * the chat, task workers, the morning brief. Fast takes the simple steps.
+   */
+  AI_MODEL_MAIN: z.string().default('openai:gpt-6.2-sol'),
+  AI_MODEL_FAST: z.string().default('anthropic:claude-haiku-5-5'),
+  OPENAI_API_KEY: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
   DEEPSEEK_API_KEY: z.string().optional(),
   DEEPSEEK_BASE_URL: z.string().optional(),
   AI_BASE_URL: z.string().optional(),
   AI_API_KEY: z.string().optional(),
-  AI_MODEL_CHAT: z.string().default('deepseek-v4-flash'),
-  AI_MODEL_SMART: z.string().default('deepseek-v4-pro'),
 
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),

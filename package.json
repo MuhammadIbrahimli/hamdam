@@ -14,10 +14,13 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "user": "tsx src/cli/user.ts"
+    "user": "tsx src/cli/user.ts",
+    "eval": "tsx src/cli/eval.ts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.120",
     "@ai-sdk/deepseek": "^3.0.98",
+    "@ai-sdk/openai": "^4.0.134",
     "@ai-sdk/openai-compatible": "^3.0.105",
     "@hono/node-server": "^2.1.13",
     "ai": "^7.1.5",
@@ -26,6 +29,7 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
     "nodemailer": "^10.6.7",
+    "playwright": "^1.66.0",
     "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },

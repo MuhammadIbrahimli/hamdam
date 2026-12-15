@@ -33,7 +33,7 @@ export async function runCheckIn(user: User, kind: CheckInKind, slot: string, no
   if (!claimed) return { skipped: 'done' as const };
 
   let text = '';
-  for await (const event of runTurn(user, { kind: 'text', text: prompts[kind], hidden: true })) {
+  for await (const event of runTurn(user, { kind: 'text', text: prompts[kind], hidden: true }, { model: kind === 'check_in' ? 'fast' : 'main' })) {
     if (event.type === 'done') text = event.text.trim();
   }
 

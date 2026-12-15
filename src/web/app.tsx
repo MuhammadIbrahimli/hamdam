@@ -27,6 +27,7 @@ import { ChatPage, type ApprovalCard } from './views/chat.tsx';
 import { LoginPage } from './views/login.tsx';
 import { MemoryPage } from './views/memory.tsx';
 import { SettingsPage } from './views/settings.tsx';
+import { keyStatus, parseModelSpec, presets, type PresetName } from '../ai/model.ts';
 import { TasksPage } from './views/tasks.tsx';
 
 export type Env = { Variables: { user: User } };
@@ -236,7 +237,39 @@ export function createApp(): Hono<Env> {
     return c.redirect('/memory');
   });
 
-  app.get('/settings', (c) => c.html(<SettingsPage user={c.get('user')} saved={c.req.query('saved') === '1'} />));
+  const modelDefaults = { main: config.AI_MODEL_MAIN, fast: config.AI_MODEL_FAST };
+  app.get('/settings', (c) =>
+    c.html(<SettingsPage user={c.get('user')} defaults={modelDefaults} saved={c.req.query('saved') === '1'} />),
+  );
+
+  app.post('/settings/model', async (c) => {
+    const user = c.get('user');
+    const form = await c.req.parseBody();
+    const preset = String(form.preset ?? 'env');
+    let pick: { modelMain: string | null; modelFast: string | null };
+    if (preset === 'env') pick = { modelMain: null, modelFast: null };
+    else if (preset in presets) {
+      const p = presets[preset as PresetName];
+      pick = { modelMain: p.main, modelFast: p.fast };
+    } else {
+      pick = { modelMain: String(form.main ?? '').trim() || null, modelFast: String(form.fast ?? '').trim() || null };
+    }
+    const keys = keyStatus();
+    for (const spec of [pick.modelMain, pick.modelFast]) {
+      if (!spec) continue;
+      let parsed;
+      try {
+        parsed = parseModelSpec(spec);
+      } catch {
+        return c.html(<SettingsPage user={user} defaults={modelDefaults} error={`«${spec}» не похоже на provider:model.`} />, 400);
+      }
+      if (parsed.provider !== 'test' && !keys[parsed.provider]) {
+        return c.html(<SettingsPage user={user} defaults={modelDefaults} error={`Для ${parsed.provider} нет ключа в .env. Добавь его и перезапусти.`} />, 400);
+      }
+    }
+    db().update(schema.users).set(pick).where(eq(schema.users.id, user.id)).run();
+    return c.redirect('/settings?saved=1');
+  });
 
   app.post('/settings/approvals', async (c) => {
     const user = c.get('user');
