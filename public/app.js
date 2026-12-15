@@ -113,7 +113,7 @@
     if (!text) return;
     field.value = '';
     bubble('user', text);
-    await streamTo('/chat', { text });
+    await streamTo(composer.dataset.url || '/chat', { text });
   });
 
   composer.addEventListener('keydown', (e) => {

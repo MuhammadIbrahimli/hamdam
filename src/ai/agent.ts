@@ -82,7 +82,7 @@ export function buildAgent(user: User, context: AgentContext = { role: 'coordina
   const worker = context.role === 'worker' && context.task;
   const role = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
   const spec = modelSpec(role, user);
-  const text = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user);
+  const text = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user, new Date(), context.channel);
 
   return new ToolLoopAgent({
     model: model(role, user),

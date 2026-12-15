@@ -16,11 +16,27 @@ export function mainConversation(userId: number): number {
   const existing = db()
     .select({ id: schema.conversations.id })
     .from(schema.conversations)
-    .where(and(eq(schema.conversations.userId, userId), isNull(schema.conversations.taskId)))
+    .where(and(eq(schema.conversations.userId, userId), isNull(schema.conversations.taskId), isNull(schema.conversations.channelId)))
     .orderBy(desc(schema.conversations.id))
     .get();
   if (existing) return existing.id;
   return db().insert(schema.conversations).values({ userId }).returning().get().id;
+}
+
+/** The chat of one channel; created on first use. */
+export function channelConversation(userId: number, channelId: number): number {
+  const existing = db()
+    .select({ id: schema.conversations.id })
+    .from(schema.conversations)
+    .where(and(eq(schema.conversations.userId, userId), eq(schema.conversations.channelId, channelId), isNull(schema.conversations.taskId)))
+    .get();
+  if (existing) return existing.id;
+  return db().insert(schema.conversations).values({ userId, channelId }).returning().get().id;
+}
+
+/** Where a task reports: its channel's chat, or the main chat. */
+export function homeConversation(userId: number, channelId: number | null | undefined): number {
+  return channelId ? channelConversation(userId, channelId) : mainConversation(userId);
 }
 
 /** The worker conversation of one task; created on first use. */
@@ -42,7 +58,7 @@ export function userConversations(userId: number) {
 export function findPendingApproval(userId: number, approvalId: string) {
   for (const conversation of userConversations(userId)) {
     const pending = pendingApprovals(conversation.id).find((p) => p.approvalId === approvalId);
-    if (pending) return { conversationId: conversation.id, taskId: conversation.taskId, pending };
+    if (pending) return { conversationId: conversation.id, taskId: conversation.taskId, channelId: conversation.channelId, pending };
   }
   return undefined;
 }

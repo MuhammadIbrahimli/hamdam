@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { appendMessages, mainConversation, taskConversation } from './chat/store.ts';
+import { appendMessages, homeConversation, taskConversation } from './chat/store.ts';
 import { config } from './config.ts';
 import { db, schema } from './db/index.ts';
 import type { Task, TaskState, User } from './db/schema.ts';
@@ -34,13 +34,15 @@ export function depthOf(task: Task | undefined): number {
  */
 export function startTask(
   user: User,
-  input: { title: string; brief: string; steps?: string; parentId?: number },
+  input: { title: string; brief: string; steps?: string; parentId?: number; channelId?: number | null },
 ): Task {
+  const parent = input.parentId ? findTask(user.id, input.parentId) : undefined;
   const task = db()
     .insert(schema.tasks)
     .values({
       userId: user.id,
       parentId: input.parentId,
+      channelId: input.channelId ?? parent?.channelId ?? null,
       title: input.title,
       brief: input.brief,
       steps: parseSteps(input.steps),
@@ -87,10 +89,10 @@ export async function postReport(
     .run();
   if (report.state === 'done') cancelQueued(task.id);
 
-  appendMessages(mainConversation(user.id), [
+  appendMessages(homeConversation(user.id, task.channelId), [
     { role: 'assistant', content: [{ type: 'text', text: `«${task.title}»: ${report.text}` }] },
   ]);
-  await notify(user, { title: task.title, body: report.text.slice(0, 180), url: `/tasks/${task.id}` });
+  await notify(user, { title: task.title, body: report.text.slice(0, 180), url: task.channelId ? `/channels/${task.channelId}` : `/tasks/${task.id}` });
 }
 
 /** Counts a worker run against the task's daily budget. False when the budget is spent. */

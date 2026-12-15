@@ -50,10 +50,26 @@ export function ApprovalCards(props: { approvals: ApprovalCard[] }) {
   );
 }
 
-export function ChatPage(props: { user: { id: number; name: string }; messages: StoredMessage[]; approvals: ApprovalCard[] }) {
+export function ChatPage(props: {
+  user: { id: number; name: string };
+  messages: StoredMessage[];
+  approvals: ApprovalCard[];
+  /** A channel's chat: its title, topic and where the composer posts. */
+  channel?: { id: number; title: string; topic: string | null };
+}) {
+  const channel = props.channel;
   const visible = props.messages.filter((m) => !m.hidden && m.message.role !== 'tool' && textOf(m.message).trim());
   return (
-    <Layout title="Чат" user={props.user} active="chat">
+    <Layout title={channel ? channel.title : 'Чат'} user={props.user} active={channel ? 'channels' : 'chat'}>
+      {channel && (
+        <header class="channel-head">
+          <h1>{channel.title}</h1>
+          {channel.topic && <p class="muted">{channel.topic}</p>}
+          <form method="post" action={`/channels/${channel.id}/archive`} class="inline">
+            <button class="link">В архив</button>
+          </form>
+        </header>
+      )}
       <section id="messages" class="messages">
         {visible.map((m) => (
           <div class={`bubble ${m.message.role}`}>{textOf(m.message)}</div>
@@ -61,7 +77,7 @@ export function ChatPage(props: { user: { id: number; name: string }; messages: 
       </section>
       <RuleProposals userId={props.user.id} />
       <ApprovalCards approvals={props.approvals} />
-      <form id="composer" class="composer">
+      <form id="composer" class="composer" data-url={channel ? `/channels/${channel.id}/chat` : undefined}>
         <textarea name="text" rows={2} placeholder="Напиши или надиктуй, что нужно" required></textarea>
         <button type="button" id="mic" class="mic" hidden title="Надиктовать">Голос</button>
         <button class="primary">Отправить</button>

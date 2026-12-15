@@ -16,11 +16,12 @@ import {
   taskConversation,
   userConversations,
 } from '../chat/store.ts';
-import { runTurn, TurnError, type TurnInput } from '../chat/turn.ts';
+import { runTurn, TurnError, type TurnInput, type TurnOptions } from '../chat/turn.ts';
 import { actionKinds, config } from '../config.ts';
 import { db, schema } from '../db/index.ts';
 import { taskStates, type User } from '../db/schema.ts';
 import { findTask, messageTask, setTaskState } from '../tasks.ts';
+import { findChannel } from '../channels.ts';
 import { enqueue, queuedFor } from '../workers/jobs.ts';
 import { TaskPage } from './views/task.tsx';
 import { ChatPage, type ApprovalCard } from './views/chat.tsx';
@@ -42,11 +43,12 @@ export function registerModule(module: AppModule): void {
 }
 
 /** Open approval requests in all of this owner's conversations, main chat first. */
-export function approvalCards(user: User, onlyTaskId?: number): ApprovalCard[] {
+export function approvalCards(user: User, onlyTaskId?: number, onlyChannelId?: number): ApprovalCard[] {
   const tasks = new Map(db().select().from(schema.tasks).where(eq(schema.tasks.userId, user.id)).all().map((t) => [t.id, t]));
   const mainEntries = allToolEntries(user);
   return userConversations(user.id)
     .filter((c) => onlyTaskId === undefined || c.taskId === onlyTaskId)
+    .filter((c) => onlyChannelId === undefined || (c.channelId === onlyChannelId && c.taskId === null))
     .sort((a, b) => (a.taskId ?? 0) - (b.taskId ?? 0))
     .flatMap((conversation) => {
       // A task's tools (the browser) know their own tab, so label its cards with them.
@@ -63,6 +65,19 @@ export function approvalCards(user: User, onlyTaskId?: number): ApprovalCard[] {
       });
     });
 }
+
+/** Streams one chat turn to the browser as server-sent events. */
+export const chatStream = (c: any, user: User, input: TurnInput, options: TurnOptions = {}) =>
+  streamSSE(c, async (sse) => {
+    try {
+      for await (const event of runTurn(user, input, options)) {
+        await sse.writeSSE({ data: JSON.stringify(event) });
+      }
+    } catch (error) {
+      const message = error instanceof TurnError ? error.message : 'internal';
+      await sse.writeSSE({ data: JSON.stringify({ type: 'error', message }) });
+    }
+  });
 
 export function createApp(): Hono<Env> {
   const app = new Hono<Env>();
@@ -111,17 +126,7 @@ export function createApp(): Hono<Env> {
     return c.html(<ChatPage user={user} messages={messages} approvals={approvalCards(user)} />);
   });
 
-  const stream = (c: any, user: User, input: TurnInput) =>
-    streamSSE(c, async (sse) => {
-      try {
-        for await (const event of runTurn(user, input)) {
-          await sse.writeSSE({ data: JSON.stringify(event) });
-        }
-      } catch (error) {
-        const message = error instanceof TurnError ? error.message : 'internal';
-        await sse.writeSSE({ data: JSON.stringify({ type: 'error', message }) });
-      }
-    });
+  const stream = chatStream;
 
   app.post('/chat', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -138,7 +143,11 @@ export function createApp(): Hono<Env> {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const approved = body.approved === true;
 
-    if (found.taskId === null) return stream(c, user, { kind: 'approval', approvalId, approved });
+    if (found.taskId === null) {
+      const channel = found.channelId ? findChannel(user.id, found.channelId) : undefined;
+      if (found.channelId && !channel) return c.json({ error: 'not-pending' }, 404);
+      return stream(c, user, { kind: 'approval', approvalId, approved }, { conversationId: found.conversationId, channel });
+    }
 
     // A task's worker applies the decision in the background and reports back.
     if (queuedFor(found.taskId).some((j) => j.input.kind === 'approval' && j.input.approvalId === approvalId)) {

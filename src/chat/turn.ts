@@ -3,7 +3,7 @@ import { config } from '../config.ts';
 import { buildAgent, type AgentRole } from '../ai/agent.ts';
 import { estimateTokens, roleForPrompt, type ModelRole } from '../ai/model.ts';
 import { db, schema } from '../db/index.ts';
-import type { Task, User } from '../db/schema.ts';
+import type { Task, Channel, User } from '../db/schema.ts';
 import { appendMessages, mainConversation, pendingApprovals, replaceContent, storedMessages } from './store.ts';
 
 export type TurnInput =
@@ -17,7 +17,7 @@ export type TurnEvent =
   | { type: 'error'; message: string }
   | { type: 'done'; text: string; stepLimited: boolean; approvals: number };
 
-export type TurnOptions = { conversationId?: number; role?: AgentRole; task?: Task; model?: ModelRole };
+export type TurnOptions = { conversationId?: number; role?: AgentRole; task?: Task; channel?: Channel; model?: ModelRole };
 
 const running = new Set<number>();
 
@@ -51,7 +51,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
 
     const messages = storedMessages(conversationId).map((m) => m.message);
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
-    const agent = buildAgent(user, { role, task: options.task }, { model: roleForPrompt(wanted, estimateTokens(messages)) });
+    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)) });
     let text = '';
     let stepLimited = false;
     let approvals = 0;

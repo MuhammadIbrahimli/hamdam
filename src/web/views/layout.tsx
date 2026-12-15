@@ -4,6 +4,7 @@ import { config } from '../../config.ts';
 export function Layout(props: { title?: string; user?: { name: string }; active?: string; children: Child }) {
   const nav = [
     ['/', 'Чат', 'chat'],
+    ['/channels', 'Каналы', 'channels'],
     ['/tasks', 'Задачи', 'tasks'],
     ['/memory', 'Память', 'memory'],
     ['/vault', 'Сайты и логины', 'vault'],

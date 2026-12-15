@@ -60,6 +60,8 @@ export const conversations = sqliteTable(
     title: text('title'),
     /** Null for the owner's main chat; set for a task's own worker conversation. */
     taskId: integer('task_id'),
+    /** Set for the chat of one channel. */
+    channelId: integer('channel_id'),
     ...timestamps,
   },
   (t) => [index('conversations_user_idx').on(t.userId), index('conversations_task_idx').on(t.taskId)],
@@ -94,6 +96,8 @@ export const tasks = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     parentId: integer('parent_id'),
+    /** The channel the task belongs to; its reports go to that channel's chat. */
+    channelId: integer('channel_id'),
     title: text('title').notNull(),
     summary: text('summary'),
     /** What the worker was asked to do, in the coordinator's words. */
@@ -122,6 +126,8 @@ export const memories = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     kind: text('kind', { enum: memoryKinds }).notNull(),
     body: text('body').notNull(),
+    /** Null: known everywhere. Set: only inside that channel. */
+    channelId: integer('channel_id'),
     ...timestamps,
   },
   (t) => [index('memories_user_idx').on(t.userId)],
@@ -338,3 +344,25 @@ export const rules = sqliteTable(
 );
 
 export type Rule = typeof rules.$inferSelect;
+
+/**
+ * A separate chat for one lasting subject (a launch, a move), with its own
+ * tasks and notes. The main chat stays for everything else.
+ */
+export const channels = sqliteTable(
+  'channels',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** What the channel is for, in the owner's words. */
+    topic: text('topic'),
+    archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [index('channels_user_idx').on(t.userId)],
+);
+
+export type Channel = typeof channels.$inferSelect;

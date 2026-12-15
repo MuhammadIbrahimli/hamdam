@@ -50,7 +50,7 @@ export function coordinationTools(user: User, context: AgentContext): Record<str
             .all();
           if (open.length >= MAX_OPEN_SUBTASKS) return 'Открытых подзадач уже много. Дождись их отчётов.';
         }
-        const task = startTask(user, { title, brief, steps, parentId: ownTask?.id });
+        const task = startTask(user, { title, brief, steps, parentId: ownTask?.id, channelId: context.channel?.id });
         return `Задача #${task.id} заведена, исполнитель начнёт работу.`;
       },
     }),

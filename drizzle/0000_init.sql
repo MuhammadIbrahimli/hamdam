@@ -3,6 +3,18 @@ CREATE TABLE `app_values` (
 	`value` text NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `channels` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`user_id` integer NOT NULL,
+	`title` text NOT NULL,
+	`topic` text,
+	`archived` integer DEFAULT false NOT NULL,
+	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
+	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
+	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `channels_user_idx` ON `channels` (`user_id`);--> statement-breakpoint
 CREATE TABLE `connections` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`user_id` integer NOT NULL,
@@ -21,6 +33,7 @@ CREATE TABLE `conversations` (
 	`user_id` integer NOT NULL,
 	`title` text,
 	`task_id` integer,
+	`channel_id` integer,
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
@@ -69,6 +82,7 @@ CREATE TABLE `memories` (
 	`user_id` integer NOT NULL,
 	`kind` text NOT NULL,
 	`body` text NOT NULL,
+	`channel_id` integer,
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
@@ -179,6 +193,7 @@ CREATE TABLE `tasks` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`user_id` integer NOT NULL,
 	`parent_id` integer,
+	`channel_id` integer,
 	`title` text NOT NULL,
 	`summary` text,
 	`brief` text,
