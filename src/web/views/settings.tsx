@@ -85,7 +85,7 @@ export function SettingsPage(props: {
         <span class="avatar">{initials(user.name)}</span>
         <span class="grow">
           <strong>{user.name}</strong>
-          {user.email && <span class="muted small" style="display:block">{user.email}</span>}
+          {user.email && <span class="muted small block">{user.email}</span>}
         </span>
         <form method="post" action="/logout">
           <button>Выйти</button>
@@ -102,22 +102,24 @@ export function SettingsPage(props: {
         <Row href="/channels" icon="hash" label="Каналы" meta={`${userChannels(user.id).length}`} />
       </div>
       <h2>Что я спрашиваю перед действием</h2>
-      <form method="post" action="/settings/approvals" class="card">
+      <form method="post" action="/settings/approvals" class="card toggles">
         {(Object.entries(actionKinds) as [ActionKind, string][]).map(([kind, label]) => {
           const locked = alwaysAsk.includes(kind);
           return (
-            <label class="check">
+            <label class="toggle">
+              <span class="grow">
+                {label}
+                <span class="hint">{locked ? 'Всегда спрашиваю, не отключается' : 'Если включено, делаю без вопроса'}</span>
+              </span>
               <input
                 type="checkbox"
+                role="switch"
+                class="switch"
                 name="auto"
                 value={kind}
                 checked={!locked && user.autoApprove.includes(kind)}
                 disabled={locked}
               />
-              <span>
-                {label}: без вопроса
-                {locked && <span class="muted"> (всегда спрашиваю)</span>}
-              </span>
             </label>
           );
         })}

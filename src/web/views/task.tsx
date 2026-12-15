@@ -82,7 +82,7 @@ export function TaskPage(props: {
       </details>
       <form method="post" action={`/tasks/${task.id}/message`} class="card">
         <textarea name="text" rows={2} placeholder="Ответ или указание исполнителю" required></textarea>
-        <div class="row" style="justify-content:flex-end;margin-top:10px">
+        <div class="row end">
           <button class="primary">Отправить исполнителю</button>
         </div>
       </form>

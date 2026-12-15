@@ -89,6 +89,9 @@ describe('approvals', () => {
     await app.postForm('/settings/approvals', { auto: ['send_message', 'payment'] });
     const saved = db().select().from(schema.users).where(eq(schema.users.id, user.id)).get();
     expect(saved?.autoApprove).toEqual(['send_message']);
+    const page = await (await app.get('/settings')).text();
+    expect(page).toMatch(/role="switch"[^>]*value="send_message"[^>]*checked/);
+    expect(page).toMatch(/role="switch"[^>]*value="payment"[^>]*disabled/);
 
     scriptModel([{ calls: [emailCall] }, { text: 'Отправил.' }]);
     await events(await app.postJson('/chat', { text: 'Напиши Али' }));
