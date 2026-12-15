@@ -234,6 +234,8 @@ export const usage = sqliteTable(
     model: text('model').notNull(),
     inputTokens: integer('input_tokens').notNull().default(0),
     cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
+    cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+    meteredRequest: integer('metered_request', { mode: 'boolean' }).notNull().default(false),
     outputTokens: integer('output_tokens').notNull().default(0),
     ...timestamps,
   },

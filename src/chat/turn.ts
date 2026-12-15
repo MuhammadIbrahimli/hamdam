@@ -118,6 +118,10 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
               approvalRow.content.push(resultPart(part));
             }
             break;
+          case 'finish-step':
+            // Store each completed request immediately; Anthropic tiers are per request.
+            recordUsage(user.id, options.task?.id, part.response.modelId, part.usage);
+            break;
           case 'error':
             yield { type: 'error', message: errorMessage((part as any).error) };
             break;
@@ -130,7 +134,6 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       const response = await result.response;
       const steps = await result.steps;
       stepLimited = steps.at(-1)?.finishReason === 'tool-calls' && approvals === 0;
-      recordUsage(user.id, options.task?.id, response.modelId, await result.totalUsage);
       const hidden = input.kind === 'text' && !!input.hidden;
       const saved = dropDuplicateResults(response.messages, approvalRow?.content).map(withoutSuggestions);
       const ids = appendMessages(conversationId, saved, hidden);
@@ -204,6 +207,8 @@ function recordUsage(userId: number, taskId: number | undefined, model: string, 
       inputTokens: total?.inputTokens ?? 0,
       cachedInputTokens: total?.inputTokenDetails?.cacheReadTokens ?? total?.cachedInputTokens ?? 0,
       outputTokens: total?.outputTokens ?? 0,
+      cacheWriteTokens: total?.inputTokenDetails?.cacheWriteTokens ?? 0,
+      meteredRequest: true,
     })
     .run();
 }
