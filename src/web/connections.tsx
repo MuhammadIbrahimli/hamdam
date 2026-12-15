@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { config } from '../config.ts';
-import { authorizeUrl, disconnectGoogle, finishConnect, googleConnection, googleReady, redirectUri } from '../google/oauth.ts';
+import { authorizeUrl, hasCalendar, disconnectGoogle, finishConnect, googleConnection, googleReady, redirectUri } from '../google/oauth.ts';
 import { pushKeys, removeSubscription, saveSubscription, subscriptionCount } from '../push.ts';
 import { vaultReady } from '../vault/crypto.ts';
 import { registerModule, type Env } from './app.tsx';
@@ -24,7 +24,7 @@ function ConnectionsPage(props: { user: { id: number; name: string }; error?: st
         <div class="card row">
           <span>
             Подключён <strong>{google.account}</strong>. Я читаю почту, кладу черновики и отправляю письма только после твоей
-            кнопки.
+            кнопки. Календарь: {hasCalendar(google) ? 'подключён' : 'нет доступа (подключи заново и оставь галочку календаря)'}.
           </span>
           <form method="post" action="/connect/google/disconnect">
             <button class="link">Отключить</button>
@@ -44,7 +44,7 @@ function ConnectionsPage(props: { user: { id: number; name: string }; error?: st
         </div>
       ) : (
         <form method="get" action="/connect/google" class="card">
-          <p>Google спросит разрешение читать почту, делать черновики и отправлять письма.</p>
+          <p>Google спросит разрешение читать почту, делать черновики и отправлять письма, и видеть и менять календарь (галочку календаря можно снять).</p>
           <button>Подключить Gmail</button>
         </form>
       )}

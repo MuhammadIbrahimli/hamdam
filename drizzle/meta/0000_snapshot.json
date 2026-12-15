@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "774506f0-665a-49b3-982f-82e0dcf25a9e",
+  "id": "df5b0384-ab7d-485c-8722-93e87076df03",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "app_values": {
@@ -1430,6 +1430,13 @@
         "model_fast": {
           "name": "model_fast",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "daily_limit_usd": {
+          "name": "daily_limit_usd",
+          "type": "real",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

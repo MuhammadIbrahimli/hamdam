@@ -7,13 +7,14 @@ import { requiresApproval } from './policy.ts';
 import { browserTools } from './tools/browser.ts';
 import { coordinationTools } from './tools/coordination.ts';
 import { emailTools } from './tools/email.ts';
+import { calendarTools } from './tools/calendar.ts';
 import { memoryTools } from './tools/memory.ts';
 import { taskTools } from './tools/tasks.ts';
 import type { AgentContext, HamdamTool, ToolFactory } from './tools/types.ts';
 
 export type AgentRole = AgentContext['role'];
 
-const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, emailTools, browserTools];
+const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, emailTools, calendarTools, browserTools];
 
 /** Other modules (browser, Gmail, ...) register their tools here. */
 export function registerTools(factory: ToolFactory): void {

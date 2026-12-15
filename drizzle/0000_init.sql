@@ -203,6 +203,7 @@ CREATE TABLE `users` (
 	`auto_approve` text DEFAULT '[]' NOT NULL,
 	`model_main` text,
 	`model_fast` text,
+	`daily_limit_usd` real,
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL
 );

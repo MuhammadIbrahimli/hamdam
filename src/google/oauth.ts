@@ -12,6 +12,14 @@ export const GMAIL_SCOPES = [
   'https://www.googleapis.com/auth/gmail.send',
 ];
 
+/** See calendars and busy times, and add or change events. Optional: the owner may untick it. */
+export const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events'];
+
+export function hasCalendar(connection: Connection | undefined): boolean {
+  const granted = connection?.scopes.split(' ') ?? [];
+  return CALENDAR_SCOPES.every((s) => granted.includes(s));
+}
+
 export function googleReady(): boolean {
   return !!config.GOOGLE_CLIENT_ID && !!config.GOOGLE_CLIENT_SECRET;
 }
@@ -26,7 +34,7 @@ export function authorizeUrl(state: string): string {
     client_id: config.GOOGLE_CLIENT_ID ?? '',
     redirect_uri: redirectUri(),
     response_type: 'code',
-    scope: GMAIL_SCOPES.join(' '),
+    scope: [...GMAIL_SCOPES, ...CALENDAR_SCOPES].join(' '),
     access_type: 'offline',
     prompt: 'consent',
     include_granted_scopes: 'true',
@@ -53,7 +61,7 @@ export async function finishConnect(userId: number, code: string): Promise<Conne
   const data = await tokenRequest({ code, grant_type: 'authorization_code', redirect_uri: redirectUri() });
   if (!data.refresh_token) throw new Error('Google не выдал постоянный доступ. Отключи Hamdam в настройках Google-аккаунта и подключи снова.');
   const granted = String(data.scope ?? '');
-  const missing = GMAIL_SCOPES.filter((s) => !granted.includes(s));
+  const missing = GMAIL_SCOPES.filter((s) => !granted.split(' ').includes(s));
   if (missing.length) throw new Error('Нужны все галочки доступа к почте: чтение, черновики и отправка.');
   accessTokens.set(userId, { token: data.access_token, expires: Date.now() + (data.expires_in ?? 3600) * 1000 });
   const profile = await gmailProfile(userId);

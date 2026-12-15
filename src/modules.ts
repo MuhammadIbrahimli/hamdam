@@ -2,3 +2,4 @@
 // Keep this list in the order the features were added.
 import './web/vault.tsx';
 import './web/connections.tsx';
+import './web/usage.tsx';

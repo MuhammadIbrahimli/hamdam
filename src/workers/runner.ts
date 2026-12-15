@@ -8,6 +8,7 @@ import { notify } from '../notify.ts';
 import { ownerClock } from '../scheduler/time.ts';
 import { findTask, postReport, setTaskState, takeRun } from '../tasks.ts';
 import { claim, dueJobs, enqueue, finish, requeueStale } from './jobs.ts';
+import { overDailyLimit } from '../usage.ts';
 
 const CONTINUE = 'Продолжай с того места, где остановился.';
 
@@ -22,6 +23,12 @@ export async function runJob(job: Job): Promise<void> {
 
   if (job.input.kind === 'text' && (task.state === 'done' || task.state === 'stopped')) {
     return finish(job, 'task closed');
+  }
+
+  if (overDailyLimit(user)) {
+    setTaskState(task, 'stopped', `Дневной лимит расходов $${user.dailyLimitUsd} исчерпан. Нажми «Продолжить» завтра или подними лимит на странице «Расходы».`);
+    await notify(user, { title: task.title, body: 'Задача ждёт: дневной лимит расходов исчерпан.', url: '/usage' });
+    return finish(job, 'spend limit');
   }
 
   if (!takeRun(task, ownerClock().date)) {

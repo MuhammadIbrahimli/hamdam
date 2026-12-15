@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 /**
  * Every row that holds the owner's data carries user_id, so one install can
@@ -24,6 +24,8 @@ export const users = sqliteTable('users', {
   /** "provider:model" picked on the settings page; empty means the .env default. */
   modelMain: text('model_main'),
   modelFast: text('model_fast'),
+  /** Dollars per day the background work may spend; null means no limit. */
+  dailyLimitUsd: real('daily_limit_usd'),
   ...timestamps,
 });
 

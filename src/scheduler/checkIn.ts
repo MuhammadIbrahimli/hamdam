@@ -5,6 +5,7 @@ import type { User } from '../db/schema.ts';
 import { mainConversation } from '../chat/store.ts';
 import { runTurn } from '../chat/turn.ts';
 import { notify } from '../notify.ts';
+import { overDailyLimit } from '../usage.ts';
 import { inQuietHours, ownerClock } from './time.ts';
 
 export const CHECK_IN_PREFIX = '[Плановая проверка]';
@@ -23,6 +24,7 @@ const prompts: Record<CheckInKind, string> = {
  */
 export async function runCheckIn(user: User, kind: CheckInKind, slot: string, now = new Date()) {
   if (kind === 'check_in' && inQuietHours(now)) return { skipped: 'quiet' as const };
+  if (overDailyLimit(user, now)) return { skipped: 'limit' as const };
 
   const claimed = db()
     .insert(schema.schedulerRuns)
