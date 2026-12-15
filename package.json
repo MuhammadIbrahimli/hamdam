@@ -1,0 +1,40 @@
+{
+  "name": "hamdam",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Hamdam: a personal assistant that works for one person, on a model you choose.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node --import tsx src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "user": "tsx src/cli/user.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/deepseek": "^3.0.98",
+    "@ai-sdk/openai-compatible": "^3.0.105",
+    "@hono/node-server": "^2.1.13",
+    "ai": "^7.1.5",
+    "better-sqlite3": "^13.2.0",
+    "croner": "^11.1.0",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.3",
+    "nodemailer": "^10.6.7",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

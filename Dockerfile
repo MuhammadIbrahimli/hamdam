@@ -1,24 +1,18 @@
-FROM php:8.3-cli-bookworm
+FROM node:22-bookworm-slim
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends git unzip libpq-dev libzip-dev libicu-dev \
-    && docker-php-ext-install pdo_pgsql pcntl intl zip \
-    && pecl install redis \
-    && docker-php-ext-enable redis \
+# Build tools are only for native modules (better-sqlite3) when no prebuilt binary fits.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ tini \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
 WORKDIR /app
-
-COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
-
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 COPY . .
-RUN composer dump-autoload --optimize --no-dev \
-    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
-    && chown -R www-data:www-data storage bootstrap/cache
 
-USER www-data
-
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DATA_DIR=/data
+RUN mkdir -p /data && chown node:node /data
+USER node
+VOLUME ["/data"]
 EXPOSE 8080
+ENTRYPOINT ["tini", "--"]
+CMD ["npm", "start"]

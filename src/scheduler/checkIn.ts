@@ -1,0 +1,76 @@
+import { and, desc, eq } from 'drizzle-orm';
+import { config } from '../config.ts';
+import { db, schema } from '../db/index.ts';
+import type { User } from '../db/schema.ts';
+import { currentConversation } from '../chat/store.ts';
+import { runTurn } from '../chat/turn.ts';
+import { notify } from '../notify.ts';
+import { inQuietHours, ownerClock } from './time.ts';
+
+export const CHECK_IN_PREFIX = '[Плановая проверка]';
+export const NOTHING = 'NOTHING';
+
+export type CheckInKind = 'brief' | 'check_in';
+
+const prompts: Record<CheckInKind, string> = {
+  brief: `${CHECK_IN_PREFIX} Утренний бриф. Посмотри открытые задачи и память. Напиши владельцу коротко: что ждёт его сегодня и что ты сделаешь сам. Если сказать нечего, ответь одним словом ${NOTHING}.`,
+  check_in: `${CHECK_IN_PREFIX} Проверка в течение дня. Продвинь задачи, которые можешь сделать сам. Пиши владельцу, только если что-то ждёт его решения или есть новость, которая меняет его планы. Иначе ответь одним словом ${NOTHING}.`,
+};
+
+/**
+ * Runs a brief or a check-in once per slot. Skips quiet hours, and records
+ * the slot first so a restart or a second process never runs it twice.
+ */
+export async function runCheckIn(user: User, kind: CheckInKind, slot: string, now = new Date()) {
+  if (kind === 'check_in' && inQuietHours(now)) return { skipped: 'quiet' as const };
+
+  const claimed = db()
+    .insert(schema.schedulerRuns)
+    .values({ userId: user.id, kind, slot })
+    .onConflictDoNothing()
+    .returning()
+    .get();
+  if (!claimed) return { skipped: 'done' as const };
+
+  let text = '';
+  for await (const event of runTurn(user, { kind: 'text', text: prompts[kind], hidden: true })) {
+    if (event.type === 'done') text = event.text.trim();
+  }
+
+  if (text && text !== NOTHING) {
+    revealLastReply(user.id);
+    await notify(user, { title: config.HAMDAM_NAME, body: text.slice(0, 180), url: '/' });
+    return { posted: text };
+  }
+  return { posted: null };
+}
+
+/** A check-in's reply is shown only when it has something to say. */
+function revealLastReply(userId: number): void {
+  const conversationId = currentConversation(userId);
+  const last = db()
+    .select()
+    .from(schema.messages)
+    .where(and(eq(schema.messages.conversationId, conversationId), eq(schema.messages.role, 'assistant')))
+    .orderBy(desc(schema.messages.id))
+    .get();
+  if (last) db().update(schema.messages).set({ hidden: false }).where(eq(schema.messages.id, last.id)).run();
+}
+
+/** Which slot, if any, is due at this minute in the owner's time zone. */
+export function dueSlot(now = new Date()): { kind: CheckInKind; slot: string } | undefined {
+  const { hour, minute, date } = ownerClock(now);
+  const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  if (hhmm === config.HAMDAM_MORNING_BRIEF_AT) return { kind: 'brief', slot: `${date} ${hhmm}` };
+  if (config.HAMDAM_CHECK_INS_AT.includes(hhmm)) return { kind: 'check_in', slot: `${date} ${hhmm}` };
+  return undefined;
+}
+
+/** After the laptop was off: today's missed brief, if it is still before noon. */
+export function missedBrief(now = new Date()): { kind: CheckInKind; slot: string } | undefined {
+  const { hour, minute, date } = ownerClock(now);
+  const current = hour * 60 + minute;
+  const [h, m] = config.HAMDAM_MORNING_BRIEF_AT.split(':').map(Number);
+  if (current > h * 60 + m && hour < 12) return { kind: 'brief', slot: `${date} ${config.HAMDAM_MORNING_BRIEF_AT}` };
+  return undefined;
+}

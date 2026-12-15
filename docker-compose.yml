@@ -1,55 +1,15 @@
 # Hamdam on your laptop. Start with: docker compose up -d --build
-# The web app listens on 127.0.0.1:8080 only; reach it from your phone with `tailscale serve`.
-
-x-app: &app
-  build: .
-  env_file: .env
-  restart: unless-stopped
-  depends_on:
-    postgres:
-      condition: service_healthy
-    redis:
-      condition: service_started
-  volumes:
-    - storage:/app/storage
-
+# One container, one data volume. The app listens on 127.0.0.1:8080 only;
+# reach it from your phone with `tailscale serve` (see README).
 services:
-  app:
-    <<: *app
-    command: sh -c "php artisan migrate --force && php artisan config:cache && php artisan serve --host=0.0.0.0 --port=8080"
+  hamdam:
+    build: .
+    env_file: .env
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
-
-  horizon:
-    <<: *app
-    command: php artisan horizon
-
-  scheduler:
-    <<: *app
-    command: php artisan schedule:work
-
-  postgres:
-    image: pgvector/pgvector:pg17
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${DB_DATABASE}
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
-      - postgres:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    volumes:
-      - redis:/data
+      - hamdam-data:/data
 
 volumes:
-  storage:
-  postgres:
-  redis:
+  hamdam-data:
