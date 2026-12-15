@@ -7,7 +7,7 @@ export function LoginPage(props: { error?: string; email?: string }) {
     <Layout title="Вход">
       <form method="post" action="/login" class="card narrow">
         <div class="center">
-          <Logo size={56} />
+          <Logo size={40} />
           <h1>{config.HAMDAM_NAME}</h1>
           <p class="muted">Твой помощник, который доводит дела до конца.</p>
         </div>
@@ -20,7 +20,7 @@ export function LoginPage(props: { error?: string; email?: string }) {
           Пароль
           <input type="password" name="password" required autocomplete="current-password" />
         </label>
-        <button class="primary" style="width:100%;margin-top:8px">Войти</button>
+        <button class="primary full">Войти</button>
       </form>
     </Layout>
   );

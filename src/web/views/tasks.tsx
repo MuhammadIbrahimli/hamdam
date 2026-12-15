@@ -46,7 +46,7 @@ export function TasksPage(props: { user: { name: string }; tasks: Task[] }) {
       </form>
       {props.tasks.length > 3 && (
         <div class="search">
-          <Icon name="search" size={20} />
+          <Icon name="search" size={16} />
           <input type="search" placeholder="Поиск по задачам" data-filter=".task-row" />
         </div>
       )}

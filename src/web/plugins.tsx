@@ -7,12 +7,12 @@ import { checkPlugin, forgetPluginTools } from '../plugins/mcp.ts';
 import { addPlugin, findPlugin, pluginUrlProblem, removePlugin, setPluginEnabled, userPlugins } from '../plugins/store.ts';
 import { vaultReady } from '../vault/crypto.ts';
 import { registerModule, type Env } from './app.tsx';
-import { Icon } from './views/icons.tsx';
+import { Icon, type IconName } from './views/icons.tsx';
 import { Layout } from './views/layout.tsx';
 
-const Letter = (props: { name: string; color: string }) => (
-  <span class="letter" style={`background:${props.color}`}>
-    {props.name[0]}
+const Tile = (props: { icon: IconName }) => (
+  <span class="letter">
+    <Icon name={props.icon} size={18} />
   </span>
 );
 
@@ -64,7 +64,7 @@ function CatalogRow(props: { user: User; entry: CatalogEntry; added?: Plugin }) 
   }
   return (
     <div class="plugin" data-category={entry.category}>
-      <Letter name={entry.name} color={entry.color} />
+      <Tile icon={entry.icon} />
       <div class="grow">
         <strong>{entry.name}</strong>
         <p>{entry.description}</p>
@@ -103,7 +103,7 @@ function PluginsPage(props: { user: User; error?: string; ok?: string }) {
       {props.error && <p class="error">{props.error}</p>}
       {props.ok && <p class="ok">{props.ok}</p>}
       <div class="search">
-        <Icon name="search" size={20} />
+        <Icon name="search" size={16} />
         <input type="search" placeholder="Поиск плагинов" data-filter=".plugin" />
       </div>
       <div class="chips" data-chips=".plugin">
@@ -122,7 +122,7 @@ function PluginsPage(props: { user: User; error?: string; ok?: string }) {
         ))}
         {own.map((p) => (
           <div class="plugin" data-category="own">
-            <Letter name={p.name} color="#f0d58c" />
+            <Tile icon="plug" />
             <div class="grow">
               <strong>{p.name}</strong>
               <p>{p.url}</p>

@@ -93,7 +93,7 @@ export function ChatPage(props: {
       )}
       {!channel && visible.length === 0 && props.approvals.length === 0 && (
         <div class="empty-chat">
-          <Logo size={52} />
+          <Logo size={36} />
           <h1>Чем помочь, {first}?</h1>
           <p>Дай задачу целиком, я разберу её на шаги и вернусь с результатом.</p>
         </div>
@@ -112,14 +112,14 @@ export function ChatPage(props: {
         </textarea>
         <div class="actions">
           <a class="round" href="/create" aria-label="Шаблоны и новое">
-            <Icon name="create" size={20} />
+            <Icon name="create" size={18} />
           </a>
           <span class="spacer"></span>
           <button type="button" id="mic" class="round mic" hidden title="Надиктовать" aria-label="Надиктовать">
-            <Icon name="mic" size={20} />
+            <Icon name="mic" size={18} />
           </button>
           <button class="primary send" title="Отправить" aria-label="Отправить">
-            <Icon name="send" size={20} />
+            <Icon name="send" size={18} />
           </button>
         </div>
       </form>

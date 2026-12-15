@@ -50,7 +50,7 @@ export function Layout(props: {
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="theme-color" content="#0f1214" />
+        <meta name="theme-color" content="#141415" />
         <meta name="color-scheme" content="dark" />
         <title>{props.title ? `${props.title} · ${config.HAMDAM_NAME}` : config.HAMDAM_NAME}</title>
         <link rel="manifest" href="/manifest.webmanifest" />
@@ -72,7 +72,7 @@ export function Layout(props: {
                 </summary>
                 <nav class="drawer-panel">
                   <div class="drawer-head">
-                    <Logo size={30} />
+                    <Logo size={22} />
                     <strong>{config.HAMDAM_NAME}</strong>
                   </div>
                   {drawer.map(([href, label, key, icon]) => (
@@ -90,10 +90,15 @@ export function Layout(props: {
                 </nav>
               </details>
             )}
-            <a class="brand" href="/">
-              {home ? <Logo /> : null}
-              <span>{home || !props.title ? config.HAMDAM_NAME : props.title}</span>
-            </a>
+            {/* Each page's own heading names it, so the bar names only the app, on the chat. */}
+            {home ? (
+              <a class="brand" href="/">
+                <Logo />
+                <span>{config.HAMDAM_NAME}</span>
+              </a>
+            ) : (
+              <span class="brand"></span>
+            )}
             <div class="pill">
               <a href="/plugins" aria-label="Плагины" class={props.active === 'plugins' ? 'on' : ''}>
                 <Icon name="apps" size={20} />

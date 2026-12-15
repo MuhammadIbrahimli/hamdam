@@ -39,7 +39,6 @@ export function TaskPage(props: {
         <ul class="steps card">
           {task.steps.map((s) => (
             <li class={s.done ? 'done' : ''}>
-              {s.done ? '✓ ' : '○ '}
               {s.text}
               {s.outcome ? `: ${s.outcome}` : ''}
             </li>

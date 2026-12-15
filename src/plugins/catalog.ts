@@ -1,3 +1,4 @@
+import type { IconName } from '../web/views/icons.tsx';
 /**
  * What the plugins page offers. Google ones use the app's own Google sign-in;
  * the rest are MCP servers that take a key. Addresses follow each provider's
@@ -18,8 +19,8 @@ export type CatalogEntry = {
   name: string;
   category: Category;
   description: string;
-  /** Tile colour from Hamdam's own palette. */
-  color: string;
+  /** Line icon on the plugin's tile. */
+  icon: IconName;
 } & (
   | { kind: 'google'; scope: 'gmail' | 'calendar' | 'drive' }
   | { kind: 'mcp'; url: string; tokenLabel: string; tokenRequired: boolean; tokenHelp: string }
@@ -28,37 +29,37 @@ export type CatalogEntry = {
 export const catalog: CatalogEntry[] = [
   {
     id: 'gmail',
+    icon: 'mail',
     name: 'Gmail',
     category: 'mail',
     description: 'Читаю почту, готовлю черновики, отправляю только по твоей кнопке.',
-    color: '#7fe0d2',
     kind: 'google',
     scope: 'gmail',
   },
   {
     id: 'calendar',
+    icon: 'calendar',
     name: 'Google Календарь',
     category: 'mail',
     description: 'Вижу твой день, ищу свободное время, ставлю встречи.',
-    color: '#9cc4ff',
     kind: 'google',
     scope: 'calendar',
   },
   {
     id: 'drive',
+    icon: 'file',
     name: 'Google Drive',
     category: 'files',
     description: 'Нахожу и читаю документы, таблицы и презентации. Только чтение.',
-    color: '#c8b6ff',
     kind: 'google',
     scope: 'drive',
   },
   {
     id: 'github',
+    icon: 'code',
     name: 'GitHub',
     category: 'dev',
     description: 'Репозитории, задачи и пул-реквесты через официальный MCP-сервер GitHub.',
-    color: '#e6e8e7',
     kind: 'mcp',
     url: 'https://api.githubcopilot.com/mcp/',
     tokenLabel: 'GitHub токен',
@@ -67,10 +68,10 @@ export const catalog: CatalogEntry[] = [
   },
   {
     id: 'linear',
+    icon: 'list',
     name: 'Linear',
     category: 'work',
     description: 'Задачи, проекты и комментарии в Linear.',
-    color: '#b3a6ff',
     kind: 'mcp',
     url: 'https://mcp.linear.app/mcp',
     tokenLabel: 'Linear API-ключ',
@@ -79,10 +80,10 @@ export const catalog: CatalogEntry[] = [
   },
   {
     id: 'context7',
+    icon: 'book',
     name: 'Context7',
     category: 'dev',
     description: 'Свежая документация библиотек и фреймворков, чтобы код был по актуальным версиям.',
-    color: '#9be7a8',
     kind: 'mcp',
     url: 'https://mcp.context7.com/mcp',
     tokenLabel: 'Ключ Context7 (можно без него)',
