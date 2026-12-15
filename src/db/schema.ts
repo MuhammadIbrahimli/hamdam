@@ -242,6 +242,19 @@ export const usage = sqliteTable(
   (t) => [index('usage_user_idx').on(t.userId, t.createdAt)],
 );
 
+/** Persistent per-request holds for the automatic model budget. */
+export const modelBudgetHolds = sqliteTable(
+  'model_budget_holds',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(),
+    reservedMicros: integer('reserved_micros').notNull(),
+    actualMicros: integer('actual_micros'),
+  },
+  (t) => [index('model_budget_owner_day_idx').on(t.userId, t.day)],
+);
+
 export type Job = typeof jobs.$inferSelect;
 export type Routine = typeof routines.$inferSelect;
 

@@ -79,7 +79,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     await loadPluginTools(user).catch(() => undefined);
     const messages = storedMessages(conversationId).map((m) => m.message);
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
-    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)), strict });
+    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)), strict, background: input.kind === 'text' && input.hidden === true });
     let raw = '';
     let shown = 0;
     let text = '';

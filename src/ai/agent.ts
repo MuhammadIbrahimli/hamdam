@@ -3,6 +3,7 @@ import { config } from '../config.ts';
 import type { User } from '../db/schema.ts';
 import { coordinatorInstructions, workerInstructions } from './instructions.ts';
 import { model, modelSpec, type ModelRole } from './model.ts';
+import { guardBackgroundModel } from './backgroundBudget.ts';
 import { findSecrets, leakRefusal } from './leaks.ts';
 import { requiresApproval } from './policy.ts';
 import { waivedByRule } from '../rules.ts';
@@ -76,6 +77,7 @@ function systemMessage(text: string, provider: string): SystemModelMessage {
 
 export type BuildOptions = {
   model?: ModelRole;
+  background?: boolean;
   /** Every outward step waits for its card, whatever the owner relaxed; used when the owner only tapped a suggestion. */
   strict?: boolean;
 };
@@ -90,8 +92,11 @@ export function buildAgent(user: User, context: AgentContext = { role: 'coordina
   const spec = modelSpec(role, user);
   const text = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user, new Date(), context.channel);
 
+  const background = Boolean(worker) || options.background === true;
+  const lm = model(role, user);
   return new ToolLoopAgent({
-    model: model(role, user),
+    model: background && spec.provider !== 'test' ? guardBackgroundModel(lm, spec, user.id) : lm,
+    ...(background ? { maxRetries: 0 } : {}),
     instructions: systemMessage(text, spec.provider),
     tools,
     stopWhen: stepCountIs(worker ? config.HAMDAM_WORKER_STEPS : config.HAMDAM_MAX_STEPS),
