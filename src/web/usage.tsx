@@ -49,9 +49,9 @@ function UsagePage(props: { user: User; saved?: boolean; error?: string }) {
       <form method="post" action="/usage/limit" class="card">
         <label>
           Сколько фоновая работа может потратить за день, $
-          <input name="limit" inputmode="decimal" placeholder="без лимита" value={user.dailyLimitUsd ?? ''} />
+          <input name="limit" inputmode="decimal" placeholder="фон выключен" value={user.dailyLimitUsd ?? ''} />
         </label>
-        <p class="muted">Когда лимит исчерпан, задачи и проверки ждут до завтра. Чат с тобой работает всегда.</p>
+        <p class="muted">Без заданного лимита или при $0 платные фоновые запросы не запускаются. Ограничение до запроса работает для прямого Claude Haiku 5.5. На один запрос нужен доступный резерв до $0.631; после ответа неиспользованная часть освобождается. Если провайдер не вернул расход, резерв сохраняется. Чат с тобой в этот лимит не входит.</p>
         <button class="primary">Сохранить</button>
       </form>
 

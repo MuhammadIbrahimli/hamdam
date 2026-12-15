@@ -15,6 +15,13 @@
       "when": 1797338825667,
       "tag": "0001_usage_cache_write",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797376955504,
+      "tag": "0002_background_model_budget",
+      "breakpoints": true
     }
   ]
 }
