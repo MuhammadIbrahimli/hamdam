@@ -105,6 +105,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
 
     browserType: {
       action: (input: { ref: string; submit?: boolean }) => pressKind({ ref: input.ref, submit: !!input.submit }),
+      outbound: (input: { text: string }) => input.text,
       approvalReason: (input: { ref: string }) => `Отправить форму «${element(input.ref)?.name ?? input.ref}» на ${pageHost()}`,
       tool: tool({
         description:

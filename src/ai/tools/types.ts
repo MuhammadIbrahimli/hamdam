@@ -12,6 +12,10 @@ export type HamdamTool = {
   action?: ActionKind | ((input: any) => ActionKind | undefined);
   /** Shown on the approval card. */
   approvalReason?: string | ((input: any) => string);
+  /** The text this call sends outside (mail body, typed text); checked for secrets before it runs. */
+  outbound?: (input: any) => string;
+  /** Who receives it, for the owner's standing rules that waive the button for a recipient. */
+  recipients?: (input: any) => string[];
 };
 
 /** Who is running: the main chat's coordinator, or the worker of one task. */

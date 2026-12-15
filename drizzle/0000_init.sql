@@ -130,6 +130,19 @@ CREATE TABLE `routines` (
 );
 --> statement-breakpoint
 CREATE INDEX `routines_user_idx` ON `routines` (`user_id`);--> statement-breakpoint
+CREATE TABLE `rules` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`user_id` integer NOT NULL,
+	`text` text NOT NULL,
+	`status` text NOT NULL,
+	`waive_kind` text,
+	`waive_for` text,
+	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
+	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
+	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `rules_user_idx` ON `rules` (`user_id`);--> statement-breakpoint
 CREATE TABLE `scheduler_runs` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`user_id` integer NOT NULL,

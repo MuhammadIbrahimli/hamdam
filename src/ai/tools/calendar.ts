@@ -54,6 +54,9 @@ export function calendarTools(user: User): Record<string, HamdamTool> {
     },
     calendarCreate: {
       action: (input: { attendees?: string[] }) => (input.attendees?.length ? 'send_message' : undefined),
+      outbound: (input: { title: string; notes?: string; location?: string; attendees?: string[] }) =>
+        input.attendees?.length ? [input.title, input.notes, input.location].filter(Boolean).join('\n') : '',
+      recipients: (input: { attendees?: string[] }) => (input.attendees ?? []).map((a) => a.toLowerCase()),
       approvalReason: (input: { title: string; start: string; attendees?: string[] }) =>
         `Приглашение на «${input.title}» ${input.start.replace('T', ' ')} уйдёт: ${(input.attendees ?? []).join(', ')}`,
       tool: tool({
@@ -77,6 +80,8 @@ export function calendarTools(user: User): Record<string, HamdamTool> {
     },
     calendarUpdate: {
       action: (input: { notifyGuests?: boolean }) => (input.notifyGuests ? 'send_message' : undefined),
+      outbound: (input: { title?: string; notes?: string; location?: string; notifyGuests?: boolean }) =>
+        input.notifyGuests ? [input.title, input.notes, input.location].filter(Boolean).join('\n') : '',
       approvalReason: (input: { title?: string; start?: string }) =>
         `Гости встречи получат изменение${input.start ? `: новое время ${input.start.replace('T', ' ')}` : ''}${input.title ? `, «${input.title}»` : ''}`,
       tool: tool({

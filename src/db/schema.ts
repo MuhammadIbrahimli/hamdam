@@ -309,3 +309,30 @@ export const appValues = sqliteTable('app_values', {
 });
 
 export type Connection = typeof connections.$inferSelect;
+
+export const ruleStatuses = ['proposed', 'active'] as const;
+
+/**
+ * The owner's standing rules, in his words. Only rules he wrote or accepted
+ * are active. A rule may waive the button for messages to one address or
+ * domain; nothing else can be waived, and payments never.
+ */
+export const rules = sqliteTable(
+  'rules',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    status: text('status', { enum: ruleStatuses }).notNull(),
+    /** "send_message" or null. */
+    waiveKind: text('waive_kind'),
+    /** An address (ali@x.com) or a domain (@x.com) the waiver covers. */
+    waiveFor: text('waive_for'),
+    ...timestamps,
+  },
+  (t) => [index('rules_user_idx').on(t.userId)],
+);
+
+export type Rule = typeof rules.$inferSelect;

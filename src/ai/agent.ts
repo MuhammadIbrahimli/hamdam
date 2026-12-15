@@ -3,18 +3,21 @@ import { config } from '../config.ts';
 import type { User } from '../db/schema.ts';
 import { coordinatorInstructions, workerInstructions } from './instructions.ts';
 import { model, modelSpec, type ModelRole } from './model.ts';
+import { findSecrets, leakRefusal } from './leaks.ts';
 import { requiresApproval } from './policy.ts';
+import { waivedByRule } from '../rules.ts';
 import { browserTools } from './tools/browser.ts';
 import { coordinationTools } from './tools/coordination.ts';
 import { emailTools } from './tools/email.ts';
 import { calendarTools } from './tools/calendar.ts';
 import { memoryTools } from './tools/memory.ts';
+import { ruleTools } from './tools/rules.ts';
 import { taskTools } from './tools/tasks.ts';
 import type { AgentContext, HamdamTool, ToolFactory } from './tools/types.ts';
 
 export type AgentRole = AgentContext['role'];
 
-const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, emailTools, calendarTools, browserTools];
+const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, ruleTools, emailTools, calendarTools, browserTools];
 
 /** Other modules (browser, Gmail, ...) register their tools here. */
 export function registerTools(factory: ToolFactory): void {
@@ -22,7 +25,25 @@ export function registerTools(factory: ToolFactory): void {
 }
 
 export function toolsFor(user: User, context: AgentContext = { role: 'coordinator' }): Record<string, HamdamTool> {
-  return Object.assign({}, ...factories.map((factory) => factory(user, context)));
+  const entries: Record<string, HamdamTool> = Object.assign({}, ...factories.map((factory) => factory(user, context)));
+  return Object.fromEntries(Object.entries(entries).map(([name, entry]) => [name, guardOutbound(user, entry)]));
+}
+
+/** Wraps a sending tool so its text is checked for secrets right before it runs, after any button. */
+function guardOutbound(user: User, entry: HamdamTool): HamdamTool {
+  const outbound = entry.outbound;
+  const execute = entry.tool.execute;
+  if (!outbound || !execute) return entry;
+  return {
+    ...entry,
+    tool: {
+      ...entry.tool,
+      execute: (input: any, options: any) => {
+        const found = findSecrets(user.id, outbound(input));
+        return found.length ? leakRefusal(found) : execute(input, options);
+      },
+    },
+  };
 }
 
 /** Every tool any role can have, to label approval cards. */
@@ -72,7 +93,9 @@ export function buildAgent(user: User, context: AgentContext = { role: 'coordina
     toolApproval: ({ toolCall }) => {
       if (toolCall.dynamic) return 'user-approval';
       const kind = actionFor(entries[toolCall.toolName], toolCall.input);
-      return kind && requiresApproval(user, kind) ? 'user-approval' : undefined;
+      if (!kind || !requiresApproval(user, kind)) return undefined;
+      const entry = entries[toolCall.toolName];
+      return entry?.recipients && waivedByRule(user.id, kind, entry.recipients(toolCall.input)) ? undefined : 'user-approval';
     },
   });
 }

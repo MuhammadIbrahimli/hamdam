@@ -1,6 +1,7 @@
 import type { ModelMessage } from 'ai';
 import type { PendingApproval, StoredMessage } from '../../chat/store.ts';
 import { Layout } from './layout.tsx';
+import { RuleProposals } from './rules.tsx';
 
 export type ApprovalCard = PendingApproval & { label: string; reason?: string; taskTitle?: string };
 
@@ -49,7 +50,7 @@ export function ApprovalCards(props: { approvals: ApprovalCard[] }) {
   );
 }
 
-export function ChatPage(props: { user: { name: string }; messages: StoredMessage[]; approvals: ApprovalCard[] }) {
+export function ChatPage(props: { user: { id: number; name: string }; messages: StoredMessage[]; approvals: ApprovalCard[] }) {
   const visible = props.messages.filter((m) => !m.hidden && m.message.role !== 'tool' && textOf(m.message).trim());
   return (
     <Layout title="Чат" user={props.user} active="chat">
@@ -58,6 +59,7 @@ export function ChatPage(props: { user: { name: string }; messages: StoredMessag
           <div class={`bubble ${m.message.role}`}>{textOf(m.message)}</div>
         ))}
       </section>
+      <RuleProposals userId={props.user.id} />
       <ApprovalCards approvals={props.approvals} />
       <form id="composer" class="composer">
         <textarea name="text" rows={2} placeholder="Напиши, что нужно" required></textarea>

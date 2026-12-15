@@ -3,3 +3,4 @@
 import './web/vault.tsx';
 import './web/connections.tsx';
 import './web/usage.tsx';
+import './web/rules.tsx';
