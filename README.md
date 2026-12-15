@@ -142,20 +142,30 @@ Hamdam внутри Telegram (Mini App) открывает тот же инте�
 
 ```bash
 cp .env.example .env          # впиши ключи моделей и APP_URL
-npm run vault:key             # строку HAMDAM_VAULT_KEY впиши в .env (нужен Node; можно и после первого запуска через docker compose run)
+docker compose run --rm hamdam npm run vault:key   # строку HAMDAM_VAULT_KEY впиши в .env (нужна только для сохранённых логинов)
 docker compose up -d --build
 docker compose exec hamdam npm run user -- you@example.com "Твоё имя"
 ```
 
 Открой `http://127.0.0.1:8080` на ноутбуке и войди.
 
-### С телефона через Tailscale
+### С телефона и внутри Telegram через Tailscale Funnel
 
 ```bash
-tailscale serve --bg 8080
+tailscale funnel --bg 8080
 ```
 
-Tailscale покажет адрес вида `https://laptop.tailnet.ts.net`. Впиши его в `APP_URL` в `.env`, перезапусти (`docker compose up -d`), открой адрес на телефоне и добавь на главный экран.
+Tailscale покажет адрес вида `https://laptop.tailnet.ts.net`. Впиши его в `.env` в `APP_URL` и `HAMDAM_PUBLIC_URL`, перезапусти (`docker compose up -d --force-recreate`) и открывай Hamdam по этому адресу везде. Адрес виден из интернета, поэтому пароль нужен надёжный (не меньше 12 символов).
+
+### На Windows
+
+Поставь `Git.Git`, `Docker.DockerDesktop` и `Tailscale.Tailscale` через `winget install -e --id ...`, перезагрузись, прими условия Docker Desktop и включи в его настройках «Start Docker Desktop when you sign in». Дальше те же команды в PowerShell (`copy .env.example .env` вместо `cp`). Чтобы ноутбук на зарядке не засыпал с закрытой крышкой:
+
+```powershell
+powercfg /change standby-timeout-ac 0
+powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
+powercfg /setactive SCHEME_CURRENT
+```
 
 ### Ноутбук как сервер
 
