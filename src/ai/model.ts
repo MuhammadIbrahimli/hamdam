@@ -29,9 +29,18 @@ export function parseModelSpec(spec: string): ModelSpec {
   return { provider, id };
 }
 
-/** Ready-made pairs for the settings page and evals. */
+/** Models the settings page offers for either role; any other goes in by hand. */
+export const knownModels = {
+  'openai:gpt-6.2-sol': 'GPT-6.2 Sol (OpenAI)',
+  'anthropic:claude-haiku-5-5': 'Claude Haiku 5.5 (Anthropic)',
+  'deepseek:deepseek-v4-pro': 'DeepSeek V4 Pro',
+  'deepseek:deepseek-flash': 'DeepSeek Flash',
+} as const;
+
+/** Ready-made pairs for evals: main model, then the one for simple steps. */
 export const presets = {
   sol: { label: 'GPT-6.2 Sol + Claude Haiku 5.5', main: 'openai:gpt-6.2-sol', fast: 'anthropic:claude-haiku-5-5' },
+  haiku: { label: 'Claude Haiku 5.5 for everything', main: 'anthropic:claude-haiku-5-5', fast: 'anthropic:claude-haiku-5-5' },
   deepseek: { label: 'DeepSeek V4 Pro + Flash', main: 'deepseek:deepseek-v4-pro', fast: 'deepseek:deepseek-flash' },
 } as const;
 export type PresetName = keyof typeof presets;

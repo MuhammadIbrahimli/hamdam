@@ -66,32 +66,36 @@ describe('evals', () => {
 });
 
 describe('model settings page', () => {
-  it('switches to the DeepSeek pair when its key is set, and refuses a provider without a key', async () => {
+  it('picks a model per role, Haiku as main too, and refuses a provider without a key', async () => {
     const { config } = await import('../src/config.ts');
     const { client } = await import('./helpers.ts');
     const { db, schema } = await import('../src/db/index.ts');
     const user = await makeUser();
     const app = client(user);
-    const saved = { deepseek: config.DEEPSEEK_API_KEY, openai: config.OPENAI_API_KEY };
+    const saved = { deepseek: config.DEEPSEEK_API_KEY, openai: config.OPENAI_API_KEY, anthropic: config.ANTHROPIC_API_KEY };
     config.DEEPSEEK_API_KEY = 'test-key';
     config.OPENAI_API_KEY = undefined;
     try {
-      expect((await app.postForm('/settings/model', { preset: 'deepseek' })).status).toBe(302);
+      expect((await app.postForm('/settings/model', { main: 'deepseek:deepseek-v4-pro', fast: 'deepseek:deepseek-flash' })).status).toBe(302);
       expect(db().select().from(schema.users).get()).toMatchObject({ modelMain: 'deepseek:deepseek-v4-pro', modelFast: 'deepseek:deepseek-flash' });
       const page = await (await app.get('/settings')).text();
       expect(page).toContain('deepseek есть');
       expect(page).not.toContain('test-key');
 
-      const refused = await app.postForm('/settings/model', { preset: 'sol' });
+      const refused = await app.postForm('/settings/model', { main: 'openai:gpt-6.2-sol', fast: '' });
       expect(refused.status).toBe(400);
       expect(await refused.text()).toContain('Для openai нет ключа');
 
-      expect((await app.postForm('/settings/model', { preset: 'own', main: 'deepseek', fast: '' })).status).toBe(400);
-      expect((await app.postForm('/settings/model', { preset: 'env' })).status).toBe(302);
+      expect((await app.postForm('/settings/model', { main: 'own', mainOwn: 'deepseek', fast: '' })).status).toBe(400);
+      config.ANTHROPIC_API_KEY = 'test-key-2';
+      expect((await app.postForm('/settings/model', { main: 'anthropic:claude-haiku-5-5', fast: 'deepseek:deepseek-flash' })).status).toBe(302);
+      expect(db().select().from(schema.users).get()?.modelMain).toBe('anthropic:claude-haiku-5-5');
+      expect((await app.postForm('/settings/model', { main: '', fast: '' })).status).toBe(302);
       expect(db().select().from(schema.users).get()?.modelMain).toBeNull();
     } finally {
       config.DEEPSEEK_API_KEY = saved.deepseek;
       config.OPENAI_API_KEY = saved.openai;
+      config.ANTHROPIC_API_KEY = saved.anthropic;
     }
   });
 

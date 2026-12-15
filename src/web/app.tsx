@@ -27,7 +27,7 @@ import { ChatPage, type ApprovalCard } from './views/chat.tsx';
 import { LoginPage } from './views/login.tsx';
 import { MemoryPage } from './views/memory.tsx';
 import { SettingsPage } from './views/settings.tsx';
-import { keyStatus, parseModelSpec, presets, type PresetName } from '../ai/model.ts';
+import { keyStatus, parseModelSpec } from '../ai/model.ts';
 import { TasksPage } from './views/tasks.tsx';
 
 export type Env = { Variables: { user: User } };
@@ -245,15 +245,12 @@ export function createApp(): Hono<Env> {
   app.post('/settings/model', async (c) => {
     const user = c.get('user');
     const form = await c.req.parseBody();
-    const preset = String(form.preset ?? 'env');
-    let pick: { modelMain: string | null; modelFast: string | null };
-    if (preset === 'env') pick = { modelMain: null, modelFast: null };
-    else if (preset in presets) {
-      const p = presets[preset as PresetName];
-      pick = { modelMain: p.main, modelFast: p.fast };
-    } else {
-      pick = { modelMain: String(form.main ?? '').trim() || null, modelFast: String(form.fast ?? '').trim() || null };
-    }
+    const pickFor = (role: 'main' | 'fast') => {
+      const value = String(form[role] ?? '').trim();
+      if (value === 'own') return String(form[`${role}Own`] ?? '').trim() || null;
+      return value || null;
+    };
+    const pick = { modelMain: pickFor('main'), modelFast: pickFor('fast') };
     const keys = keyStatus();
     for (const spec of [pick.modelMain, pick.modelFast]) {
       if (!spec) continue;

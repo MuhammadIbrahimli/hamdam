@@ -1,44 +1,45 @@
 import { actionKinds, alwaysAsk, type ActionKind } from '../../config.ts';
-import { keyStatus, presets, providers } from '../../ai/model.ts';
+import { keyStatus, knownModels, providers } from '../../ai/model.ts';
 import { Layout } from './layout.tsx';
 
 type ModelUser = { modelMain?: string | null; modelFast?: string | null };
 
+function ModelPicker(props: { name: string; label: string; current?: string | null; fallback: string }) {
+  const known = props.current && props.current in knownModels;
+  const own = props.current && !known ? props.current : '';
+  return (
+    <label>
+      {props.label}
+      <select name={props.name}>
+        <option value="" selected={!props.current}>
+          Как в .env ({props.fallback})
+        </option>
+        {Object.entries(knownModels).map(([spec, title]) => (
+          <option value={spec} selected={props.current === spec}>
+            {title}
+          </option>
+        ))}
+        <option value="own" selected={!!own}>
+          Своя (впиши ниже)
+        </option>
+      </select>
+      <input name={`${props.name}Own`} placeholder="provider:model" value={own} />
+    </label>
+  );
+}
+
 function ModelSettings(props: { user: ModelUser; defaults: { main: string; fast: string }; error?: string }) {
   const keys = keyStatus();
-  const current = (Object.entries(presets) as [string, { main: string; fast: string }][]).find(
-    ([, p]) => p.main === props.user.modelMain && p.fast === props.user.modelFast,
-  )?.[0];
-  const choice = !props.user.modelMain && !props.user.modelFast ? 'env' : current ?? 'own';
   return (
     <section>
       <h1>Модель</h1>
       {props.error && <p class="error">{props.error}</p>}
       <form method="post" action="/settings/model" class="card">
-        <label class="check">
-          <input type="radio" name="preset" value="env" checked={choice === 'env'} />
-          Как в .env: {props.defaults.main} и {props.defaults.fast}
-        </label>
-        {Object.entries(presets).map(([name, p]) => (
-          <label class="check">
-            <input type="radio" name="preset" value={name} checked={choice === name} />
-            {p.label}
-          </label>
-        ))}
-        <label class="check">
-          <input type="radio" name="preset" value="own" checked={choice === 'own'} />
-          Своя пара
-        </label>
-        <label>
-          Главная (чат, исполнители, бриф)
-          <input name="main" placeholder="provider:model" value={choice === 'own' ? props.user.modelMain ?? '' : ''} />
-        </label>
-        <label>
-          Быстрая (простые шаги, дневные проверки)
-          <input name="fast" placeholder="provider:model" value={choice === 'own' ? props.user.modelFast ?? '' : ''} />
-        </label>
+        <ModelPicker name="main" label="Главная: чат, исполнители задач, бриф" current={props.user.modelMain} fallback={props.defaults.main} />
+        <ModelPicker name="fast" label="Для простых шагов: дневные проверки" current={props.user.modelFast} fallback={props.defaults.fast} />
         <p class="muted">
-          Ключи в .env: {providers.map((p) => `${p} ${keys[p] ? 'есть' : 'нет'}`).join(', ')}.
+          Ключи в .env: {providers.map((p) => `${p} ${keys[p] ? 'есть' : 'нет'}`).join(', ')}. Haiku слабее на очень длинной
+          переписке (больше 100 тыс. токенов), там лучше главная модель посильнее.
         </p>
         <button class="primary">Сохранить модель</button>
       </form>
