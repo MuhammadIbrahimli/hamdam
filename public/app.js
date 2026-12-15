@@ -240,12 +240,33 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 (() => {
   const field = document.querySelector('#composer textarea');
   if (!field) return;
+  const composer = field.form;
+  const viewport = window.visualViewport;
+  const mobile = window.matchMedia('(max-width: 700px), (pointer: coarse)');
   const fit = () => {
     field.style.height = 'auto';
-    field.style.height = Math.min(field.scrollHeight, window.innerHeight * 0.4) + 'px';
+    const availableHeight = viewport?.height || window.innerHeight;
+    field.style.height = Math.min(field.scrollHeight, Math.max(48, availableHeight * 0.4)) + 'px';
+    document.body.style.setProperty('--composer-height', Math.ceil(composer.getBoundingClientRect().height) + 'px');
+  };
+  const update = () => {
+    // On iOS the keyboard can shrink only the visible portion of the page.
+    // A manually pinched viewport is not a keyboard; leave it alone.
+    const gap = viewport && Math.abs(viewport.scale - 1) < 0.02
+      ? Math.max(0, document.documentElement.clientHeight - viewport.height - viewport.offsetTop)
+      : 0;
+    const keyboard = mobile.matches && document.activeElement === field && gap >= 80;
+    document.body.classList.toggle('keyboard-visible', keyboard);
+    document.body.style.setProperty('--keyboard-inset', Math.round(keyboard ? gap : 0) + 'px');
+    fit();
   };
   field.addEventListener('input', fit);
-  fit();
+  field.addEventListener('focus', update);
+  field.addEventListener('blur', update);
+  viewport?.addEventListener('resize', update);
+  viewport?.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  update();
   if (field.value.trim()) {
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);

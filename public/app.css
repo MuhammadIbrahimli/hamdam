@@ -266,6 +266,24 @@ details > summary { cursor: pointer; color: var(--muted); }
 .item .grow .tag { text-decoration: none; display: inline-block; margin-bottom: 4px; }
 .full { width: 100%; }
 
+/* Mobile text entry, including the iOS Telegram webview. Keep ordinary pinch
+   zoom available: a readable control does not trigger WebKit's focus zoom. */
+@media (max-width: 700px), (pointer: coarse) {
+  input:not([type=checkbox]):not([type=radio]):not([type=hidden]), textarea, select { font-size: 16px; }
+  .composer {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    width: auto;
+    max-width: 640px;
+    margin-inline: auto;
+    transform: none;
+  }
+  .composer .round, .composer button.send { width: 44px; height: 44px; }
+  body.chat.keyboard-visible main { padding-bottom: calc(var(--keyboard-inset) + var(--composer-height) + 20px); }
+  body.chat.keyboard-visible .tabbar { visibility: hidden; }
+  body.chat.keyboard-visible .composer { bottom: calc(var(--keyboard-inset) + 8px); }
+}
+
 /* Inside Telegram (Mini App). Telegram's own buttons sit over the top of the
    screen in full-screen mode, so the bar starts below them. */
 body.tg .top { padding-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px) + 6px); }
