@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { currentConversation, pendingApprovals, storedMessages } from '../src/chat/store.ts';
+import { mainConversation, pendingApprovals, storedMessages } from '../src/chat/store.ts';
 import { db, schema } from '../src/db/index.ts';
 import { client, events, fakeMailer, makeUser, scriptModel } from './helpers.ts';
 
@@ -12,7 +12,7 @@ describe('chat', () => {
     scriptModel([{ text: 'Привет! Чем помочь?' }]);
     const list = await events(await client(user).postJson('/chat', { text: 'Привет' }));
     expect(list.filter((e) => e.type === 'text').map((e) => e.delta).join('')).toBe('Привет! Чем помочь?');
-    const saved = storedMessages(currentConversation(user.id)).map((m) => m.message.role);
+    const saved = storedMessages(mainConversation(user.id)).map((m) => m.message.role);
     expect(saved).toEqual(['user', 'assistant']);
     expect(await (await client(user).get('/')).text()).toContain('Привет! Чем помочь?');
   });
@@ -43,7 +43,7 @@ describe('approvals', () => {
     expect(page).toContain('Отправить сообщение или письмо');
     expect(page).toContain('ali@example.com');
 
-    const [pending] = pendingApprovals(currentConversation(user.id));
+    const [pending] = pendingApprovals(mainConversation(user.id));
     const second = await events(await app.postJson(`/approvals/${pending.approvalId}`, { approved: true }));
     expect(second.map((e) => e.delta).join('')).toContain('Отправил.');
     expect(sent).toEqual([{ to: 'ali@example.com', subject: 'Привет', body: 'Встреча в 10.' }]);
@@ -64,10 +64,10 @@ describe('approvals', () => {
     scriptModel([{ calls: [emailCall] }, { text: 'Хорошо, не отправляю.' }]);
     const app = client(user);
     await events(await app.postJson('/chat', { text: 'Напиши Али' }));
-    const [pending] = pendingApprovals(currentConversation(user.id));
+    const [pending] = pendingApprovals(mainConversation(user.id));
     await events(await app.postJson(`/approvals/${pending.approvalId}`, { approved: false }));
     expect(sent).toHaveLength(0);
-    expect(pendingApprovals(currentConversation(user.id))).toHaveLength(0);
+    expect(pendingApprovals(mainConversation(user.id))).toHaveLength(0);
   });
 
   it('never lets one owner answer another owner approval', async () => {
@@ -76,7 +76,7 @@ describe('approvals', () => {
     const sent = fakeMailer();
     scriptModel([{ calls: [emailCall] }, { text: 'Ок' }]);
     await events(await client(owner).postJson('/chat', { text: 'Напиши Али' }));
-    const [pending] = pendingApprovals(currentConversation(owner.id));
+    const [pending] = pendingApprovals(mainConversation(owner.id));
     const res = await client(other).postJson(`/approvals/${pending.approvalId}`, { approved: true });
     expect(res.status).toBe(404);
     expect(sent).toHaveLength(0);

@@ -5,14 +5,24 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
 import { streamSSE } from 'hono/streaming';
-import { actionFor, approvalReasonFor, toolsFor } from '../ai/agent.ts';
+import { actionFor, allToolEntries, approvalReasonFor } from '../ai/agent.ts';
 import { relaxableKinds } from '../ai/policy.ts';
 import { attemptLogin, createSession, destroySession, userForSession } from '../auth/session.ts';
-import { currentConversation, pendingApprovals, storedMessages } from '../chat/store.ts';
+import {
+  findPendingApproval,
+  mainConversation,
+  pendingApprovals,
+  storedMessages,
+  taskConversation,
+  userConversations,
+} from '../chat/store.ts';
 import { runTurn, TurnError, type TurnInput } from '../chat/turn.ts';
 import { actionKinds, config } from '../config.ts';
 import { db, schema } from '../db/index.ts';
 import { taskStates, type User } from '../db/schema.ts';
+import { findTask, messageTask, setTaskState } from '../tasks.ts';
+import { enqueue, queuedFor } from '../workers/jobs.ts';
+import { TaskPage } from './views/task.tsx';
 import { ChatPage, type ApprovalCard } from './views/chat.tsx';
 import { LoginPage } from './views/login.tsx';
 import { MemoryPage } from './views/memory.tsx';
@@ -30,16 +40,26 @@ export function registerModule(module: AppModule): void {
   if (!modules.includes(module)) modules.push(module);
 }
 
-export function approvalCards(user: User): ApprovalCard[] {
-  const entries = toolsFor(user);
-  return pendingApprovals(currentConversation(user.id)).map((p) => {
-    const kind = actionFor(entries[p.toolName], p.input);
-    return {
-      ...p,
-      label: kind ? actionKinds[kind] : p.toolName,
-      reason: approvalReasonFor(entries[p.toolName], p.input),
-    };
-  });
+/** Open approval requests in all of this owner's conversations, main chat first. */
+export function approvalCards(user: User, onlyTaskId?: number): ApprovalCard[] {
+  const entries = allToolEntries(user);
+  const titles = new Map(
+    db().select().from(schema.tasks).where(eq(schema.tasks.userId, user.id)).all().map((t) => [t.id, t.title]),
+  );
+  return userConversations(user.id)
+    .filter((c) => onlyTaskId === undefined || c.taskId === onlyTaskId)
+    .sort((a, b) => (a.taskId ?? 0) - (b.taskId ?? 0))
+    .flatMap((conversation) =>
+      pendingApprovals(conversation.id).map((p) => {
+        const kind = actionFor(entries[p.toolName], p.input);
+        return {
+          ...p,
+          label: kind ? actionKinds[kind] : p.toolName,
+          reason: approvalReasonFor(entries[p.toolName], p.input),
+          taskTitle: conversation.taskId ? titles.get(conversation.taskId) : undefined,
+        };
+      }),
+    );
 }
 
 export function createApp(): Hono<Env> {
@@ -85,7 +105,7 @@ export function createApp(): Hono<Env> {
 
   app.get('/', (c) => {
     const user = c.get('user');
-    const messages = storedMessages(currentConversation(user.id));
+    const messages = storedMessages(mainConversation(user.id));
     return c.html(<ChatPage user={user} messages={messages} approvals={approvalCards(user)} />);
   });
 
@@ -111,11 +131,23 @@ export function createApp(): Hono<Env> {
   app.post('/approvals/:approvalId', async (c) => {
     const user = c.get('user');
     const approvalId = c.req.param('approvalId');
-    if (!pendingApprovals(currentConversation(user.id)).some((p) => p.approvalId === approvalId)) {
+    const found = findPendingApproval(user.id, approvalId);
+    if (!found) return c.json({ error: 'not-pending' }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const approved = body.approved === true;
+
+    if (found.taskId === null) return stream(c, user, { kind: 'approval', approvalId, approved });
+
+    // A task's worker applies the decision in the background and reports back.
+    if (queuedFor(found.taskId).some((j) => j.input.kind === 'approval' && j.input.approvalId === approvalId)) {
       return c.json({ error: 'not-pending' }, 404);
     }
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    return stream(c, user, { kind: 'approval', approvalId, approved: body.approved === true });
+    enqueue(user.id, found.taskId, { kind: 'approval', approvalId, approved });
+    const task = findTask(user.id, found.taskId);
+    if (task) setTaskState(task, 'working', null);
+    return streamSSE(c, async (sse) => {
+      await sse.writeSSE({ data: JSON.stringify({ type: 'queued' }) });
+    });
   });
 
   app.get('/tasks', (c) => {
@@ -129,18 +161,59 @@ export function createApp(): Hono<Env> {
     return c.html(<TasksPage user={user} tasks={tasks} />);
   });
 
+  app.get('/tasks/:id', (c) => {
+    const user = c.get('user');
+    const task = findTask(user.id, Number(c.req.param('id')));
+    if (!task) return c.notFound();
+    const messages = storedMessages(taskConversation(user.id, task.id));
+    const routines = db().select().from(schema.routines).where(eq(schema.routines.taskId, task.id)).all();
+    const subtasks = db().select().from(schema.tasks).where(eq(schema.tasks.parentId, task.id)).all();
+    return c.html(
+      <TaskPage
+        user={user}
+        task={task}
+        messages={messages}
+        approvals={approvalCards(user, task.id)}
+        routines={routines}
+        subtasks={subtasks}
+      />,
+    );
+  });
+
+  app.post('/tasks/:id/message', async (c) => {
+    const user = c.get('user');
+    const task = findTask(user.id, Number(c.req.param('id')));
+    if (!task) return c.notFound();
+    const form = await c.req.parseBody();
+    const text = String(form.text ?? '').trim();
+    if (text) messageTask(user, task, text, 'owner');
+    return c.redirect(`/tasks/${task.id}`);
+  });
+
+  app.post('/routines/:id/off', (c) => {
+    const user = c.get('user');
+    const routine = db()
+      .update(schema.routines)
+      .set({ active: false })
+      .where(and(eq(schema.routines.id, Number(c.req.param('id'))), eq(schema.routines.userId, user.id)))
+      .returning()
+      .get();
+    return routine ? c.redirect(`/tasks/${routine.taskId}`) : c.notFound();
+  });
+
   app.post('/tasks/:id', async (c) => {
     const user = c.get('user');
     const form = await c.req.parseBody();
     const state = String(form.state);
     if (!(taskStates as readonly string[]).includes(state)) return c.text('Bad state', 422);
-    const updated = db()
-      .update(schema.tasks)
-      .set({ state: state as (typeof taskStates)[number], question: null })
-      .where(and(eq(schema.tasks.id, Number(c.req.param('id'))), eq(schema.tasks.userId, user.id)))
-      .returning()
-      .get();
-    return updated ? c.redirect('/tasks') : c.notFound();
+    const task = findTask(user.id, Number(c.req.param('id')));
+    if (!task) return c.notFound();
+    if (state === 'working') {
+      messageTask(user, task, 'Продолжай работу.', 'owner');
+    } else {
+      setTaskState(task, state as (typeof taskStates)[number], null);
+    }
+    return c.redirect(String(form.back ?? '/tasks').startsWith('/') ? String(form.back ?? '/tasks') : '/tasks');
   });
 
   app.get('/memory', (c) => {

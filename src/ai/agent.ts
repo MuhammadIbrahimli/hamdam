@@ -1,23 +1,31 @@
 import { stepCountIs, ToolLoopAgent, type Tool } from 'ai';
 import { config } from '../config.ts';
 import type { User } from '../db/schema.ts';
-import { instructions } from './instructions.ts';
+import { coordinatorInstructions, workerInstructions } from './instructions.ts';
 import { model } from './model.ts';
 import { requiresApproval } from './policy.ts';
+import { coordinationTools } from './tools/coordination.ts';
 import { emailTools } from './tools/email.ts';
 import { memoryTools } from './tools/memory.ts';
 import { taskTools } from './tools/tasks.ts';
-import type { HamdamTool, ToolFactory } from './tools/types.ts';
+import type { AgentContext, HamdamTool, ToolFactory } from './tools/types.ts';
 
-const factories: ToolFactory[] = [taskTools, memoryTools, emailTools];
+export type AgentRole = AgentContext['role'];
+
+const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, emailTools];
 
 /** Other modules (browser, Gmail, ...) register their tools here. */
 export function registerTools(factory: ToolFactory): void {
   if (!factories.includes(factory)) factories.push(factory);
 }
 
-export function toolsFor(user: User): Record<string, HamdamTool> {
-  return Object.assign({}, ...factories.map((factory) => factory(user)));
+export function toolsFor(user: User, context: AgentContext = { role: 'coordinator' }): Record<string, HamdamTool> {
+  return Object.assign({}, ...factories.map((factory) => factory(user, context)));
+}
+
+/** Every tool any role can have, to label approval cards. */
+export function allToolEntries(user: User): Record<string, HamdamTool> {
+  return { ...toolsFor(user, { role: 'coordinator' }), ...toolsFor(user, { role: 'worker' }) };
 }
 
 export function actionFor(entry: HamdamTool | undefined, input: unknown) {
@@ -30,17 +38,18 @@ export function approvalReasonFor(entry: HamdamTool | undefined, input: unknown)
   return typeof entry.approvalReason === 'function' ? entry.approvalReason(input) : entry.approvalReason;
 }
 
-export function buildAgent(user: User) {
-  const entries = toolsFor(user);
+export function buildAgent(user: User, context: AgentContext = { role: 'coordinator' }) {
+  const entries = toolsFor(user, context);
   const tools: Record<string, Tool<any, any>> = Object.fromEntries(
     Object.entries(entries).map(([name, entry]) => [name, entry.tool]),
   );
+  const worker = context.role === 'worker' && context.task;
 
   return new ToolLoopAgent({
-    model: model('chat'),
-    instructions: instructions(user),
+    model: model(worker ? config.HAMDAM_WORKER_MODEL : 'chat'),
+    instructions: worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user),
     tools,
-    stopWhen: stepCountIs(config.HAMDAM_MAX_STEPS),
+    stopWhen: stepCountIs(worker ? config.HAMDAM_WORKER_STEPS : config.HAMDAM_MAX_STEPS),
     // The one place that decides whether a call waits for the owner's button.
     toolApproval: ({ toolCall }) => {
       if (toolCall.dynamic) return 'user-approval';

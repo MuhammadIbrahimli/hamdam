@@ -2,7 +2,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { config } from '../config.ts';
 import { db, schema } from '../db/index.ts';
 import type { User } from '../db/schema.ts';
-import { currentConversation } from '../chat/store.ts';
+import { mainConversation } from '../chat/store.ts';
 import { runTurn } from '../chat/turn.ts';
 import { notify } from '../notify.ts';
 import { inQuietHours, ownerClock } from './time.ts';
@@ -47,7 +47,7 @@ export async function runCheckIn(user: User, kind: CheckInKind, slot: string, no
 
 /** A check-in's reply is shown only when it has something to say. */
 function revealLastReply(userId: number): void {
-  const conversationId = currentConversation(userId);
+  const conversationId = mainConversation(userId);
   const last = db()
     .select()
     .from(schema.messages)

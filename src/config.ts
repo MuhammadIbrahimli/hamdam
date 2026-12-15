@@ -28,6 +28,16 @@ const schema = z.object({
   HAMDAM_CHECK_INS_AT: list('13:00,18:00'),
   HAMDAM_MEMORY_LIMIT: z.coerce.number().default(60),
   HAMDAM_MAX_STEPS: z.coerce.number().default(20),
+  /** Steps a task worker may take in one run before it is resumed. */
+  HAMDAM_WORKER_STEPS: z.coerce.number().default(30),
+  /** Which model the task workers use: the cheap chat model or the smart one. */
+  HAMDAM_WORKER_MODEL: z.enum(['chat', 'smart']).default('chat'),
+  /** Runs per task per day; protects the API budget from a worker stuck in a loop. */
+  HAMDAM_TASK_RUNS_PER_DAY: z.coerce.number().default(12),
+  /** Background workers that may run at the same time. */
+  HAMDAM_WORKERS: z.coerce.number().default(2),
+  /** Shortest gap between two runs of a routine, in minutes. */
+  HAMDAM_ROUTINE_MIN_MINUTES: z.coerce.number().default(15),
 
   AI_PROVIDER: z.enum(['deepseek', 'openai-compatible']).default('deepseek'),
   DEEPSEEK_API_KEY: z.string().optional(),

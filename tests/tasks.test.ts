@@ -12,19 +12,17 @@ describe('tasks and memory', () => {
     ]);
   });
 
-  it('lets the assistant create a task, finish a step and remember a fact', async () => {
+  it('lets the assistant mark a step and remember a fact', async () => {
     const user = await makeUser();
+    db().insert(schema.tasks).values({ userId: user.id, title: 'Билеты в Стамбул', state: 'needs_you', question: 'Какой рейс?', steps: parseSteps('Найти рейсы\nСравнить цены') }).run();
     scriptModel([
-      { calls: [{ name: 'createTask', input: { title: 'Билеты в Стамбул', steps: 'Найти рейсы\nСравнить цены' } }] },
-      { calls: [{ name: 'updateTask', input: { taskId: 1, finishedStep: 'Найти рейсы: три варианта', state: 'needs_you', question: 'Какой рейс?' } }] },
+      { calls: [{ name: 'updateSteps', input: { taskId: 1, finishedStep: 'Найти рейсы: три варианта' } }] },
       { calls: [{ name: 'remember', input: { body: 'Любит место у прохода', kind: 'inferred' } }] },
       { text: 'Нашёл три рейса.' },
     ]);
     await events(await client(user).postJson('/chat', { text: 'Найди билеты' }));
 
     const [task] = db().select().from(schema.tasks).all();
-    expect(task.state).toBe('needs_you');
-    expect(task.question).toBe('Какой рейс?');
     expect(task.steps[0]).toEqual({ text: 'Найти рейсы', done: true, outcome: 'три варианта' });
 
     const page = await (await client(user).get('/tasks')).text();
@@ -44,6 +42,7 @@ describe('tasks and memory', () => {
 
     expect(await (await client(other).get('/tasks')).text()).not.toContain('Секрет');
     expect((await client(other).postForm(`/tasks/${task.id}`, { state: 'done' })).status).toBe(404);
+    expect((await client(other).get(`/tasks/${task.id}`)).status).toBe(404);
     await client(other).postForm(`/memory/${memory.id}/delete`, {});
     expect(db().select().from(schema.memories).all()).toHaveLength(1);
   });
@@ -52,8 +51,8 @@ describe('tasks and memory', () => {
     const owner = await makeUser();
     const other = await makeUser('other@example.com');
     db().insert(schema.tasks).values({ userId: owner.id, title: 'Чужая' }).run();
-    scriptModel([{ calls: [{ name: 'updateTask', input: { taskId: 1, state: 'done' } }] }, { text: 'Ок' }]);
-    await events(await client(other).postJson('/chat', { text: 'Закрой задачу 1' }));
-    expect(db().select().from(schema.tasks).get()?.state).toBe('working');
+    scriptModel([{ calls: [{ name: 'updateSteps', input: { taskId: 1, finishedStep: 'Взлом' } }] }, { text: 'Ок' }]);
+    await events(await client(other).postJson('/chat', { text: 'Отметь шаг в задаче 1' }));
+    expect(db().select().from(schema.tasks).get()?.steps).toEqual([]);
   });
 });

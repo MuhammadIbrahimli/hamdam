@@ -47,7 +47,7 @@
           text += event.delta;
           reply.textContent = text;
           scroll();
-        } else if (event.type === 'tool' || event.type === 'approval') {
+        } else if (event.type === 'tool' || event.type === 'approval' || event.type === 'queued') {
           needsReload = true;
         } else if (event.type === 'error') {
           reply.textContent = text || (event.message === 'busy' ? 'Я ещё отвечаю на прошлое сообщение.' : 'Что-то пошло не так.');

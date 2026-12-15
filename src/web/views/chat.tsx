@@ -2,9 +2,9 @@ import type { ModelMessage } from 'ai';
 import type { PendingApproval, StoredMessage } from '../../chat/store.ts';
 import { Layout } from './layout.tsx';
 
-export type ApprovalCard = PendingApproval & { label: string; reason?: string };
+export type ApprovalCard = PendingApproval & { label: string; reason?: string; taskTitle?: string };
 
-const textOf = (message: ModelMessage): string =>
+export const textOf = (message: ModelMessage): string =>
   typeof message.content === 'string'
     ? message.content
     : (message.content as any[])
@@ -26,6 +26,29 @@ function Details(props: { input: unknown }) {
   );
 }
 
+export function ApprovalCards(props: { approvals: ApprovalCard[] }) {
+  return (
+    <section id="approvals">
+      {props.approvals.map((a) => (
+        <form class="card approval" data-approval={a.approvalId}>
+          {a.taskTitle && <p class="muted">Задача «{a.taskTitle}»</p>}
+          <h3>{a.label}</h3>
+          {a.reason && <p>{a.reason}</p>}
+          <Details input={a.input} />
+          <div class="row">
+            <button class="primary" name="approved" value="1">
+              Да, делай
+            </button>
+            <button name="approved" value="0">
+              Нет
+            </button>
+          </div>
+        </form>
+      ))}
+    </section>
+  );
+}
+
 export function ChatPage(props: { user: { name: string }; messages: StoredMessage[]; approvals: ApprovalCard[] }) {
   const visible = props.messages.filter((m) => !m.hidden && m.message.role !== 'tool' && textOf(m.message).trim());
   return (
@@ -35,23 +58,7 @@ export function ChatPage(props: { user: { name: string }; messages: StoredMessag
           <div class={`bubble ${m.message.role}`}>{textOf(m.message)}</div>
         ))}
       </section>
-      <section id="approvals">
-        {props.approvals.map((a) => (
-          <form class="card approval" data-approval={a.approvalId}>
-            <h3>{a.label}</h3>
-            {a.reason && <p>{a.reason}</p>}
-            <Details input={a.input} />
-            <div class="row">
-              <button class="primary" name="approved" value="1">
-                Да, делай
-              </button>
-              <button name="approved" value="0">
-                Нет
-              </button>
-            </div>
-          </form>
-        ))}
-      </section>
+      <ApprovalCards approvals={props.approvals} />
       <form id="composer" class="composer">
         <textarea name="text" rows={2} placeholder="Напиши, что нужно" required></textarea>
         <button class="primary">Отправить</button>

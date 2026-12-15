@@ -1,9 +1,10 @@
 import { tool } from 'ai';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '../../db/index.ts';
-import { taskStates, type TaskStep, type User } from '../../db/schema.ts';
-import type { HamdamTool } from './types.ts';
+import type { TaskStep, User } from '../../db/schema.ts';
+import { findTask } from '../../tasks.ts';
+import type { AgentContext, HamdamTool } from './types.ts';
 
 const MAX_STEPS = 12;
 
@@ -16,46 +17,25 @@ export function parseSteps(text: string | undefined): TaskStep[] {
     .map((line) => ({ text: line, done: false }));
 }
 
-export function taskTools(user: User): Record<string, HamdamTool> {
-  return {
-    createTask: {
-      tool: tool({
-        description:
-          'Заводит задачу для работы дольше одного ответа. Шаги: по одному на строку, каждый начинается с глагола.',
-        inputSchema: z.object({
-          title: z.string().min(1).max(140),
-          summary: z.string().max(500).optional(),
-          steps: z.string().max(2000).optional(),
-        }),
-        execute: async ({ title, summary, steps }) => {
-          const task = db()
-            .insert(schema.tasks)
-            .values({ userId: user.id, title, summary, steps: parseSteps(steps) })
-            .returning()
-            .get();
-          return `Задача #${task.id} создана.`;
-        },
-      }),
-    },
+const stateNames = { working: 'в работе', needs_you: 'ждёт владельца', stopped: 'остановлена', done: 'готово' };
 
-    updateTask: {
+export function taskTools(user: User, context: AgentContext): Record<string, HamdamTool> {
+  const ownTask = context.role === 'worker' ? context.task : undefined;
+
+  const tools: Record<string, HamdamTool> = {
+    updateSteps: {
       tool: tool({
-        description:
-          'Меняет состояние задачи. needs_you: нужен ответ владельца (заполни question). finished_step: текст шага, который готов, и через двоеточие что вышло.',
+        description: ownTask
+          ? 'Отмечает шаги твоей задачи. finishedStep: «текст шага: что вышло». addSteps: новые шаги, по одному на строку.'
+          : 'Отмечает шаги задачи владельца. finishedStep: «текст шага: что вышло». addSteps: новые шаги, по одному на строку.',
         inputSchema: z.object({
-          taskId: z.number().int(),
-          state: z.enum(taskStates).optional(),
-          question: z.string().max(300).optional(),
+          taskId: ownTask ? z.number().int().optional() : z.number().int(),
           finishedStep: z.string().max(300).optional(),
+          addSteps: z.string().max(2000).optional(),
         }),
-        execute: async ({ taskId, state, question, finishedStep }) => {
-          const task = db()
-            .select()
-            .from(schema.tasks)
-            .where(and(eq(schema.tasks.id, taskId), eq(schema.tasks.userId, user.id)))
-            .get();
-          if (!task) return `Задачи #${taskId} нет.`;
-
+        execute: async ({ taskId, finishedStep, addSteps }) => {
+          const task = findTask(user.id, ownTask?.id ?? taskId!);
+          if (!task) return 'Такой задачи нет.';
           const steps = [...task.steps];
           if (finishedStep) {
             const [name, ...rest] = finishedStep.split(':');
@@ -64,19 +44,35 @@ export function taskTools(user: User): Record<string, HamdamTool> {
             if (step) Object.assign(step, { done: true, outcome });
             else steps.push({ text: name.trim(), done: true, outcome });
           }
-
-          db()
-            .update(schema.tasks)
-            .set({
-              state: state ?? task.state,
-              question: state && state !== 'needs_you' ? null : (question ?? task.question),
-              steps,
-            })
-            .where(eq(schema.tasks.id, task.id))
-            .run();
-          return `Задача #${task.id} обновлена.`;
+          steps.push(...parseSteps(addSteps));
+          db().update(schema.tasks).set({ steps }).where(eq(schema.tasks.id, task.id)).run();
+          return 'Шаги обновлены.';
         },
       }),
     },
   };
+
+  if (context.role === 'coordinator') {
+    tools.readTask = {
+      tool: tool({
+        description: 'Показывает задачу: состояние, шаги, последний отчёт исполнителя и вопрос к владельцу.',
+        inputSchema: z.object({ taskId: z.number().int() }),
+        execute: async ({ taskId }) => {
+          const task = findTask(user.id, taskId);
+          if (!task) return 'Такой задачи нет.';
+          const steps = task.steps.map((s) => `${s.done ? '✓' : '○'} ${s.text}${s.outcome ? `: ${s.outcome}` : ''}`);
+          return [
+            `#${task.id} «${task.title}», ${stateNames[task.state]}`,
+            task.question ? `Вопрос к владельцу: ${task.question}` : '',
+            task.report ? `Последний отчёт: ${task.report}` : 'Отчёта пока нет.',
+            steps.length ? `Шаги:\n${steps.join('\n')}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+        },
+      }),
+    };
+  }
+
+  return tools;
 }

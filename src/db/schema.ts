@@ -51,9 +51,11 @@ export const conversations = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     title: text('title'),
+    /** Null for the owner's main chat; set for a task's own worker conversation. */
+    taskId: integer('task_id'),
     ...timestamps,
   },
-  (t) => [index('conversations_user_idx').on(t.userId)],
+  (t) => [index('conversations_user_idx').on(t.userId), index('conversations_task_idx').on(t.taskId)],
 );
 
 /** One AI SDK ModelMessage per row, in order. `hidden` rows are scheduler prompts. */
@@ -84,8 +86,15 @@ export const tasks = sqliteTable(
     userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
+    parentId: integer('parent_id'),
     title: text('title').notNull(),
     summary: text('summary'),
+    /** What the worker was asked to do, in the coordinator's words. */
+    brief: text('brief'),
+    /** The worker's latest report to the owner. */
+    report: text('report'),
+    runsToday: integer('runs_today').notNull().default(0),
+    runsDay: text('runs_day'),
     state: text('state', { enum: taskStates }).notNull().default('working'),
     question: text('question'),
     steps: text('steps', { mode: 'json' }).$type<TaskStep[]>().notNull().default([]),
@@ -145,3 +154,74 @@ export const schedulerRuns = sqliteTable(
 export type User = typeof users.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Memory = typeof memories.$inferSelect;
+
+export const jobStatuses = ['queued', 'running', 'done', 'failed'] as const;
+
+/** Background work for task workers; kept in the database so a restart resumes it. */
+export const jobs = sqliteTable(
+  'jobs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    taskId: integer('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    /** A hidden prompt for the worker, or an approval decision to apply. */
+    input: text('input', { mode: 'json' }).$type<JobInput>().notNull(),
+    status: text('status', { enum: jobStatuses }).notNull().default('queued'),
+    runAfter: integer('run_after', { mode: 'timestamp_ms' }).notNull(),
+    error: text('error'),
+    ...timestamps,
+  },
+  (t) => [index('jobs_due_idx').on(t.status, t.runAfter)],
+);
+
+export type JobInput =
+  | { kind: 'text'; text: string }
+  | { kind: 'approval'; approvalId: string; approved: boolean };
+
+/** Recurring work: a prompt that runs in a task on a cron schedule (owner's time zone). */
+export const routines = sqliteTable(
+  'routines',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    taskId: integer('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    cron: text('cron').notNull(),
+    prompt: text('prompt').notNull(),
+    /** Stop after this time (a watch with an end), or null to run until switched off. */
+    endsAt: integer('ends_at', { mode: 'timestamp_ms' }),
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    lastRunAt: integer('last_run_at', { mode: 'timestamp_ms' }),
+    ...timestamps,
+  },
+  (t) => [index('routines_user_idx').on(t.userId)],
+);
+
+/** Tokens spent per model call, to show the owner what the assistant costs. */
+export const usage = sqliteTable(
+  'usage',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    taskId: integer('task_id'),
+    model: text('model').notNull(),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index('usage_user_idx').on(t.userId, t.createdAt)],
+);
+
+export type Job = typeof jobs.$inferSelect;
+export type Routine = typeof routines.$inferSelect;

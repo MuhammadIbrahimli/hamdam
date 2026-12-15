@@ -1,7 +1,8 @@
 import type { ModelMessage } from 'ai';
-import { buildAgent } from '../ai/agent.ts';
-import type { User } from '../db/schema.ts';
-import { appendMessages, currentConversation, pendingApprovals, replaceContent, storedMessages } from './store.ts';
+import { buildAgent, type AgentRole } from '../ai/agent.ts';
+import { db, schema } from '../db/index.ts';
+import type { Task, User } from '../db/schema.ts';
+import { appendMessages, mainConversation, pendingApprovals, replaceContent, storedMessages } from './store.ts';
 
 export type TurnInput =
   | { kind: 'text'; text: string; hidden?: boolean }
@@ -12,7 +13,9 @@ export type TurnEvent =
   | { type: 'tool'; name: string }
   | { type: 'approval'; approvalId: string; toolName: string }
   | { type: 'error'; message: string }
-  | { type: 'done'; text: string };
+  | { type: 'done'; text: string; stepLimited: boolean; approvals: number };
+
+export type TurnOptions = { conversationId?: number; role?: AgentRole; task?: Task };
 
 const running = new Set<number>();
 
@@ -23,8 +26,9 @@ export class TurnError extends Error {}
  * An approval decision is accepted only for a request that is still open
  * in this owner's own conversation.
  */
-export async function* runTurn(user: User, input: TurnInput): AsyncGenerator<TurnEvent> {
-  const conversationId = currentConversation(user.id);
+export async function* runTurn(user: User, input: TurnInput, options: TurnOptions = {}): AsyncGenerator<TurnEvent> {
+  const conversationId = options.conversationId ?? mainConversation(user.id);
+  const role = options.role ?? 'coordinator';
   if (running.has(conversationId)) throw new TurnError('busy');
   running.add(conversationId);
 
@@ -44,8 +48,10 @@ export async function* runTurn(user: User, input: TurnInput): AsyncGenerator<Tur
     }
 
     const messages = storedMessages(conversationId).map((m) => m.message);
-    const agent = buildAgent(user);
+    const agent = buildAgent(user, { role, task: options.task });
     let text = '';
+    let stepLimited = false;
+    let approvals = 0;
 
     try {
       const result = await agent.stream({ messages });
@@ -60,6 +66,7 @@ export async function* runTurn(user: User, input: TurnInput): AsyncGenerator<Tur
             break;
           case 'tool-approval-request':
             if (!(part as any).isAutomatic) {
+              approvals++;
               yield { type: 'approval', approvalId: part.approvalId, toolName: part.toolCall.toolName };
             }
             break;
@@ -78,13 +85,16 @@ export async function* runTurn(user: User, input: TurnInput): AsyncGenerator<Tur
       }
       if (approvalRow) replaceContent(approvalRow.id, approvalRow.content);
       const response = await result.response;
+      const steps = await result.steps;
+      stepLimited = steps.at(-1)?.finishReason === 'tool-calls' && approvals === 0;
+      recordUsage(user.id, options.task?.id, response.modelId, await result.totalUsage);
       appendMessages(conversationId, dropDuplicateResults(response.messages, approvalRow?.content), input.kind === 'text' && !!input.hidden);
     } catch (error) {
       if (approvalRow) replaceContent(approvalRow.id, approvalRow.content);
       yield { type: 'error', message: errorMessage(error) };
     }
 
-    yield { type: 'done', text };
+    yield { type: 'done', text, stepLimited, approvals };
   } finally {
     running.delete(conversationId);
   }
@@ -111,6 +121,20 @@ function dropDuplicateResults(list: ModelMessage[], saved: any[] | undefined): M
         : m,
     )
     .filter((m) => !(m.role === 'tool' && Array.isArray(m.content) && m.content.length === 0));
+}
+
+function recordUsage(userId: number, taskId: number | undefined, model: string, total: any): void {
+  db()
+    .insert(schema.usage)
+    .values({
+      userId,
+      taskId,
+      model: model || 'unknown',
+      inputTokens: total?.inputTokens ?? 0,
+      cachedInputTokens: total?.inputTokenDetails?.cacheReadTokens ?? total?.cachedInputTokens ?? 0,
+      outputTokens: total?.outputTokens ?? 0,
+    })
+    .run();
 }
 
 function errorMessage(error: unknown): string {

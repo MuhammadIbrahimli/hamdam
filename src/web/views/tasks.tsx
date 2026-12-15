@@ -19,9 +19,12 @@ export function TasksPage(props: { user: { name: string }; tasks: Task[] }) {
             <h2>{label}</h2>
             {list.map((task) => (
               <article class="card task">
-                <h3>{task.title}</h3>
+                <h3>
+                  <a href={`/tasks/${task.id}`}>{task.title}</a>
+                </h3>
                 {task.summary && <p>{task.summary}</p>}
                 {task.question && <p class="question">{task.question}</p>}
+                {task.report && <p class="muted">{task.report.slice(0, 240)}</p>}
                 {task.steps.length > 0 && (
                   <ul class="steps">
                     {task.steps.map((s) => (

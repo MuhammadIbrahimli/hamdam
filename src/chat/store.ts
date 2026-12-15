@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 
 export type StoredMessage = { id: number; message: ModelMessage; hidden: boolean; createdAt: Date };
@@ -11,16 +11,40 @@ export type PendingApproval = {
   input: unknown;
 };
 
-/** The owner's current conversation; one is created on first use. */
-export function currentConversation(userId: number): number {
+/** The owner's main chat; created on first use. */
+export function mainConversation(userId: number): number {
   const existing = db()
     .select({ id: schema.conversations.id })
     .from(schema.conversations)
-    .where(eq(schema.conversations.userId, userId))
+    .where(and(eq(schema.conversations.userId, userId), isNull(schema.conversations.taskId)))
     .orderBy(desc(schema.conversations.id))
     .get();
   if (existing) return existing.id;
   return db().insert(schema.conversations).values({ userId }).returning().get().id;
+}
+
+/** The worker conversation of one task; created on first use. */
+export function taskConversation(userId: number, taskId: number): number {
+  const existing = db()
+    .select({ id: schema.conversations.id })
+    .from(schema.conversations)
+    .where(and(eq(schema.conversations.userId, userId), eq(schema.conversations.taskId, taskId)))
+    .get();
+  if (existing) return existing.id;
+  return db().insert(schema.conversations).values({ userId, taskId }).returning().get().id;
+}
+
+export function userConversations(userId: number) {
+  return db().select().from(schema.conversations).where(eq(schema.conversations.userId, userId)).all();
+}
+
+/** Finds an open approval request in any of this owner's conversations. */
+export function findPendingApproval(userId: number, approvalId: string) {
+  for (const conversation of userConversations(userId)) {
+    const pending = pendingApprovals(conversation.id).find((p) => p.approvalId === approvalId);
+    if (pending) return { conversationId: conversation.id, taskId: conversation.taskId, pending };
+  }
+  return undefined;
 }
 
 export function conversationBelongsTo(conversationId: number, userId: number): boolean {

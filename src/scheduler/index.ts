@@ -1,6 +1,7 @@
 import { Cron } from 'croner';
 import { db, schema } from '../db/index.ts';
 import { dueSlot, missedBrief, runCheckIn } from './checkIn.ts';
+import { runDueRoutines } from './routines.ts';
 
 /** Checks every minute whether a brief or check-in is due, for every user. */
 export function startScheduler(): Cron {
@@ -17,5 +18,8 @@ export function startScheduler(): Cron {
   };
 
   void tick(missedBrief);
-  return new Cron('* * * * *', { protect: true }, () => tick(dueSlot));
+  return new Cron('* * * * *', { protect: true }, async () => {
+    runDueRoutines(new Date());
+    await tick(dueSlot);
+  });
 }

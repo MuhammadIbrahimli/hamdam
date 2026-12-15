@@ -1,6 +1,6 @@
 import type { Tool } from 'ai';
 import type { ActionKind } from '../../config.ts';
-import type { User } from '../../db/schema.ts';
+import type { Task, User } from '../../db/schema.ts';
 
 /**
  * A tool plus the outward action it performs, if any. The action kind is
@@ -14,4 +14,7 @@ export type HamdamTool = {
   approvalReason?: string | ((input: any) => string);
 };
 
-export type ToolFactory = (user: User) => Record<string, HamdamTool>;
+/** Who is running: the main chat's coordinator, or the worker of one task. */
+export type AgentContext = { role: 'coordinator' | 'worker'; task?: Task };
+
+export type ToolFactory = (user: User, context: AgentContext) => Record<string, HamdamTool>;

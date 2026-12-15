@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentConversation, storedMessages } from '../src/chat/store.ts';
+import { mainConversation, storedMessages } from '../src/chat/store.ts';
 import { registerNotifier, type Notification } from '../src/notify.ts';
 import { dueSlot, NOTHING, runCheckIn } from '../src/scheduler/checkIn.ts';
 import { client, makeUser, scriptModel } from './helpers.ts';
@@ -13,7 +13,7 @@ describe('check-ins', () => {
     scriptModel([{ text: NOTHING }]);
     const result = await runCheckIn(user, 'check_in', '2026-12-15 13:00', new Date('2026-12-15T09:00:00Z'));
     expect(result).toEqual({ posted: null });
-    expect(storedMessages(currentConversation(user.id)).every((m) => m.hidden)).toBe(true);
+    expect(storedMessages(mainConversation(user.id)).every((m) => m.hidden)).toBe(true);
     expect(await (await client(user).get('/')).text()).not.toContain(NOTHING);
   });
 

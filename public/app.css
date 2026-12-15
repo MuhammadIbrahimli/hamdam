@@ -40,3 +40,6 @@ button.link { border: 0; background: none; color: var(--muted); padding: 0; }
 .tag.inferred { color: var(--warn); }
 table { width: 100%; border-collapse: collapse; }
 td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.pre { white-space: pre-wrap; }
+details { margin: 12px 0; }
+a { color: inherit; }
