@@ -12,6 +12,19 @@ describe('tasks and memory', () => {
     ]);
   });
 
+  it('does not duplicate a plan that the assistant adds again', async () => {
+    const user = await makeUser();
+    db().insert(schema.tasks).values({ userId: user.id, title: 'Платформы', steps: parseSteps('Собрать платформы\nСравнить условия') }).run();
+    scriptModel([
+      { calls: [{ name: 'updateSteps', input: { taskId: 1, addSteps: 'собрать  платформы\nСравнить условия\nВыбрать топ-3' } }] },
+      { text: 'Готово.' },
+    ]);
+    await events(await client(user).postJson('/chat', { text: 'Продолжай' }));
+
+    const [task] = db().select().from(schema.tasks).all();
+    expect(task.steps.map((s) => s.text)).toEqual(['Собрать платформы', 'Сравнить условия', 'Выбрать топ-3']);
+  });
+
   it('lets the assistant mark a step and remember a fact', async () => {
     const user = await makeUser();
     db().insert(schema.tasks).values({ userId: user.id, title: 'Билеты в Стамбул', state: 'needs_you', question: 'Какой рейс?', steps: parseSteps('Найти рейсы\nСравнить цены') }).run();

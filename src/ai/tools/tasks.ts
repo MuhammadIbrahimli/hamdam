@@ -17,6 +17,11 @@ export function parseSteps(text: string | undefined): TaskStep[] {
     .map((line) => ({ text: line, done: false }));
 }
 
+/** Compares step texts loosely: case, extra spaces and ё/е do not make a new step. */
+export function normalizeStep(text: string): string {
+  return text.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+}
+
 const stateNames = { working: 'в работе', needs_you: 'ждёт владельца', stopped: 'остановлена', done: 'готово' };
 
 export function taskTools(user: User, context: AgentContext): Record<string, HamdamTool> {
@@ -44,7 +49,15 @@ export function taskTools(user: User, context: AgentContext): Record<string, Ham
             if (step) Object.assign(step, { done: true, outcome });
             else steps.push({ text: name.trim(), done: true, outcome });
           }
-          steps.push(...parseSteps(addSteps));
+          // Skip steps the task already has (the model sometimes repeats its plan), and keep the total within MAX_STEPS.
+          const known = new Set(steps.map((s) => normalizeStep(s.text)));
+          const fresh = parseSteps(addSteps).filter((s) => {
+            const key = normalizeStep(s.text);
+            if (known.has(key)) return false;
+            known.add(key);
+            return true;
+          });
+          steps.push(...fresh.slice(0, Math.max(0, MAX_STEPS - steps.length)));
           db().update(schema.tasks).set({ steps }).where(eq(schema.tasks.id, task.id)).run();
           return 'Шаги обновлены.';
         },
