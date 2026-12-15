@@ -10,6 +10,8 @@ import { browserTools } from './tools/browser.ts';
 import { coordinationTools } from './tools/coordination.ts';
 import { emailTools } from './tools/email.ts';
 import { calendarTools } from './tools/calendar.ts';
+import { driveTools } from './tools/drive.ts';
+import { pluginTools } from '../plugins/mcp.ts';
 import { memoryTools } from './tools/memory.ts';
 import { ruleTools } from './tools/rules.ts';
 import { taskTools } from './tools/tasks.ts';
@@ -17,7 +19,7 @@ import type { AgentContext, HamdamTool, ToolFactory } from './tools/types.ts';
 
 export type AgentRole = AgentContext['role'];
 
-const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, ruleTools, emailTools, calendarTools, browserTools];
+const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, ruleTools, emailTools, calendarTools, driveTools, browserTools, pluginTools];
 
 /** Other modules (browser, Gmail, ...) register their tools here. */
 export function registerTools(factory: ToolFactory): void {

@@ -366,3 +366,29 @@ export const channels = sqliteTable(
 );
 
 export type Channel = typeof channels.$inferSelect;
+
+/**
+ * MCP servers the owner added on the plugins page. The token, if any, is
+ * sealed with the vault key; the app sends it only to that server's own URL.
+ */
+export const plugins = sqliteTable(
+  'plugins',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Short name used in tool names: mcp_<slug>_<tool>. */
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    url: text('url').notNull(),
+    token: text('token'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    toolCount: integer('tool_count').notNull().default(0),
+    lastError: text('last_error'),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('plugins_user_slug').on(t.userId, t.slug)],
+);
+
+export type Plugin = typeof plugins.$inferSelect;

@@ -1,6 +1,10 @@
 import { actionKinds, alwaysAsk, type ActionKind } from '../../config.ts';
 import { keyStatus, knownModels, providers } from '../../ai/model.ts';
+import { Icon, initials, type IconName } from './icons.tsx';
 import { Layout } from './layout.tsx';
+import { connectedPluginCount } from '../../plugins/status.ts';
+import { ownerDayStart, spentSince } from '../../usage.ts';
+import { userChannels } from '../../channels.ts';
 import { RulesSection } from './rules.tsx';
 import { StyleSection } from './style.tsx';
 import { googleConnection } from '../../google/oauth.ts';
@@ -35,7 +39,7 @@ function ModelSettings(props: { user: ModelUser; defaults: { main: string; fast:
   const keys = keyStatus();
   return (
     <section>
-      <h1>Модель</h1>
+      <h2>Модель</h2>
       {props.error && <p class="error">{props.error}</p>}
       <form method="post" action="/settings/model" class="card">
         <ModelPicker name="main" label="Главная: чат, исполнители задач, бриф" current={props.user.modelMain} fallback={props.defaults.main} />
@@ -50,17 +54,54 @@ function ModelSettings(props: { user: ModelUser; defaults: { main: string; fast:
   );
 }
 
+function Row(props: { href: string; icon: IconName; label: string; meta?: string }) {
+  return (
+    <a class="item" href={props.href}>
+      <span class="tile">
+        <Icon name={props.icon} />
+      </span>
+      <span class="grow">{props.label}</span>
+      {props.meta && <span class="meta">{props.meta}</span>}
+      <Icon name="chevron" size={18} />
+    </a>
+  );
+}
+
 export function SettingsPage(props: {
-  user: { id: number; name: string; autoApprove: string[]; writingStyle?: string | null } & ModelUser;
+  user: { id: number; name: string; email?: string; autoApprove: string[]; writingStyle?: string | null } & ModelUser;
   defaults: { main: string; fast: string };
   saved?: boolean;
   error?: string;
   extra?: any;
 }) {
+  const user = props.user;
+  const month = spentSince(user.id, ownerDayStart(new Date(), 29)).dollars;
+  const google = googleConnection(user.id);
   return (
-    <Layout title="Настройки" user={props.user} active="settings">
-      <h1>Что я спрашиваю перед действием</h1>
+    <Layout title="Настройки" user={user} active="settings">
+      <h1>Настройки</h1>
       {props.saved && <p class="ok">Сохранено.</p>}
+      <div class="card account">
+        <span class="avatar">{initials(user.name)}</span>
+        <span class="grow">
+          <strong>{user.name}</strong>
+          {user.email && <span class="muted small" style="display:block">{user.email}</span>}
+        </span>
+        <form method="post" action="/logout">
+          <button>Выйти</button>
+        </form>
+      </div>
+      <div class="group">
+        <Row href="/usage" icon="usage" label="Расходы" meta={`$${month.toFixed(2)} за 30 дней`} />
+        <Row href="/plugins" icon="plug" label="Плагины" meta={`${connectedPluginCount(user)} подключено`} />
+        <Row href="/vault" icon="key" label="Сайты и логины" />
+        <Row href="/connections" icon="bell" label="Почта и уведомления" meta={google ? google.account : 'не подключено'} />
+      </div>
+      <div class="group">
+        <Row href="/memory" icon="memory" label="Память" />
+        <Row href="/channels" icon="hash" label="Каналы" meta={`${userChannels(user.id).length}`} />
+      </div>
+      <h2>Что я спрашиваю перед действием</h2>
       <form method="post" action="/settings/approvals" class="card">
         {(Object.entries(actionKinds) as [ActionKind, string][]).map(([kind, label]) => {
           const locked = alwaysAsk.includes(kind);
@@ -70,19 +111,21 @@ export function SettingsPage(props: {
                 type="checkbox"
                 name="auto"
                 value={kind}
-                checked={!locked && props.user.autoApprove.includes(kind)}
+                checked={!locked && user.autoApprove.includes(kind)}
                 disabled={locked}
               />
-              {label}: без вопроса
-              {locked && <span class="muted"> (всегда спрашиваю)</span>}
+              <span>
+                {label}: без вопроса
+                {locked && <span class="muted"> (всегда спрашиваю)</span>}
+              </span>
             </label>
           );
         })}
         <button class="primary">Сохранить</button>
       </form>
-      <ModelSettings user={props.user} defaults={props.defaults} error={props.error} />
-      <RulesSection userId={props.user.id} />
-      <StyleSection style={props.user.writingStyle} gmail={!!googleConnection(props.user.id)} />
+      <ModelSettings user={user} defaults={props.defaults} error={props.error} />
+      <RulesSection userId={user.id} />
+      <StyleSection style={user.writingStyle} gmail={!!google} />
       {props.extra}
     </Layout>
   );

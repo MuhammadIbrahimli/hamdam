@@ -4,6 +4,7 @@ import { buildAgent, type AgentRole } from '../ai/agent.ts';
 import { estimateTokens, roleForPrompt, type ModelRole } from '../ai/model.ts';
 import { db, schema } from '../db/index.ts';
 import type { Task, Channel, User } from '../db/schema.ts';
+import { loadPluginTools } from '../plugins/mcp.ts';
 import { appendMessages, mainConversation, pendingApprovals, replaceContent, storedMessages } from './store.ts';
 
 export type TurnInput =
@@ -49,6 +50,8 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       approvalRow = { id, content, toolCallId: pending.toolCallId };
     }
 
+    // Plugins (MCP servers) are listed before the agent is built; a dead one only loses its tools.
+    await loadPluginTools(user).catch(() => undefined);
     const messages = storedMessages(conversationId).map((m) => m.message);
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
     const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)) });

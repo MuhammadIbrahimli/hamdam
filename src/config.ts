@@ -93,6 +93,7 @@ export const actionKinds = {
   payment: 'Оплатить или перевести деньги',
   account_security: 'Сменить пароль, почту или 2FA',
   delete: 'Удалить данные',
+  plugin_write: 'Изменить что-то через плагин',
 } as const;
 
 export type ActionKind = keyof typeof actionKinds;

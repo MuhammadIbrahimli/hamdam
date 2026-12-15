@@ -1,7 +1,7 @@
 export function StyleSection(props: { style?: string | null; gmail: boolean }) {
   return (
     <section>
-      <h1>Как ты пишешь</h1>
+      <h2>Как ты пишешь</h2>
       <p class="muted">
         По этому я пишу черновики писем и сообщений от твоего имени. Только форма: приветствие, длина, подпись, тон. Можно поправить
         руками.

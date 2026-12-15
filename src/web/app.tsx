@@ -123,7 +123,9 @@ export function createApp(): Hono<Env> {
   app.get('/', (c) => {
     const user = c.get('user');
     const messages = storedMessages(mainConversation(user.id));
-    return c.html(<ChatPage user={user} messages={messages} approvals={approvalCards(user)} />);
+    const asked = c.req.query('task')?.trim();
+    const draft = (asked ? `Новая задача: ${asked}` : (c.req.query('draft') ?? '')).slice(0, 2000) || undefined;
+    return c.html(<ChatPage user={user} messages={messages} approvals={approvalCards(user)} draft={draft} />);
   });
 
   const stream = chatStream;

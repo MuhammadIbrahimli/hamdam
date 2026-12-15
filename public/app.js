@@ -40,14 +40,14 @@
       active.interimResults = true;
       active.continuous = true;
       mic.classList.add('on');
-      mic.textContent = 'Стоп';
+      mic.setAttribute('aria-label', 'Остановить запись');
       active.onresult = (e) => {
         field.value = before + Array.from(e.results).map((r) => r[0].transcript).join('');
       };
       active.onend = () => {
         active = null;
         mic.classList.remove('on');
-        mic.textContent = 'Голос';
+        mic.setAttribute('aria-label', 'Надиктовать');
         // A spoken message goes out by itself, and the answer is read aloud.
         if (field.value.trim() && field.value.trim() !== before.trim()) {
           localStorage.setItem('hamdam-speak', '1');
@@ -112,6 +112,7 @@
     const text = field.value.trim();
     if (!text) return;
     field.value = '';
+    document.querySelector('.empty-chat')?.remove();
     bubble('user', text);
     await streamTo(composer.dataset.url || '/chat', { text });
   });
@@ -198,5 +199,52 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
       await sub.unsubscribe();
     }
     say('Здесь уведомления выключены.');
+  });
+})();
+
+// Composer grows with its text; a draft from the Create page gets focus.
+(() => {
+  const field = document.querySelector('#composer textarea');
+  if (!field) return;
+  const fit = () => {
+    field.style.height = 'auto';
+    field.style.height = Math.min(field.scrollHeight, window.innerHeight * 0.4) + 'px';
+  };
+  field.addEventListener('input', fit);
+  fit();
+  if (field.value.trim()) {
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+})();
+
+// Search fields that filter a list on the page, and filter chips.
+(() => {
+  document.querySelectorAll('[data-filter]').forEach((input) => {
+    const items = document.querySelectorAll(input.dataset.filter);
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      items.forEach((el) => {
+        el.hidden = q !== '' && !el.textContent.toLowerCase().includes(q);
+      });
+    });
+  });
+  document.querySelectorAll('[data-chips]').forEach((bar) => {
+    const items = document.querySelectorAll(bar.dataset.chips);
+    bar.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-chip]');
+      if (!chip) return;
+      e.preventDefault();
+      bar.querySelectorAll('[data-chip]').forEach((c) => c.classList.toggle('on', c === chip));
+      const want = chip.dataset.chip;
+      items.forEach((el) => {
+        el.hidden = want !== 'all' && el.dataset.category !== want;
+      });
+    });
+  });
+  // The side menu closes when a tap lands outside it.
+  const drawer = document.querySelector('.drawer');
+  document.addEventListener('click', (e) => {
+    if (drawer?.open && !e.target.closest('.drawer-panel') && !e.target.closest('.drawer > summary')) drawer.open = false;
   });
 })();

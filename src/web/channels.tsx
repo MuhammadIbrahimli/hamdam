@@ -5,6 +5,7 @@ import { db, schema } from '../db/index.ts';
 import type { Channel, User } from '../db/schema.ts';
 import { approvalCards, chatStream, registerModule, type Env } from './app.tsx';
 import { ChatPage } from './views/chat.tsx';
+import { Icon } from './views/icons.tsx';
 import { Layout } from './views/layout.tsx';
 import { and, eq, ne } from 'drizzle-orm';
 
@@ -24,21 +25,30 @@ function ChannelsPage(props: { user: User; channels: Channel[]; error?: string }
       <h1>Каналы</h1>
       <p class="muted">Отдельный чат для одной долгой темы: запуск, переезд, проект. У канала свои задачи и свои заметки, основной чат остаётся для всего остального.</p>
       {props.error && <p class="error">{props.error}</p>}
-      <ul class="list">
-        {active.map((c) => (
-          <li>
-            <a href={`/channels/${c.id}`}>{c.title}</a>
-            {c.topic && <span class="muted"> · {c.topic}</span>}
-            {openTasks(props.user.id, c.id) > 0 && <span class="muted"> · открытых задач: {openTasks(props.user.id, c.id)}</span>}
-          </li>
-        ))}
-        {!active.length && <li class="muted">Пока нет каналов.</li>}
-      </ul>
-      <form method="post" action="/channels" class="card">
+      <div class="group">
+        {active.map((c) => {
+          const open = openTasks(props.user.id, c.id);
+          return (
+            <a class="item" href={`/channels/${c.id}`}>
+              <span class="tile accent">
+                <Icon name="hash" />
+              </span>
+              <span class="grow">
+                <strong>{c.title}</strong>
+                {c.topic && <span class="muted small">{c.topic}</span>}
+              </span>
+              {open > 0 && <span class="meta">открытых задач: {open}</span>}
+              <Icon name="chevron" size={18} />
+            </a>
+          );
+        })}
+        {!active.length && <p class="item muted">Пока нет каналов.</p>}
+      </div>
+      <form method="post" action="/channels" class="card" id="new">
         <h3>Новый канал</h3>
         <label>
           Название
-          <input name="title" maxlength={80} required />
+          <input name="title" maxlength={80} required placeholder="Например, Запуск Kassa" />
         </label>
         <label>
           Для чего он
@@ -49,17 +59,19 @@ function ChannelsPage(props: { user: User; channels: Channel[]; error?: string }
       {archived.length > 0 && (
         <details>
           <summary>В архиве ({archived.length})</summary>
-          <ul class="list">
+          <div class="group">
             {archived.map((c) => (
-              <li>
-                <a href={`/channels/${c.id}`}>{c.title}</a>
+              <div class="item">
+                <a class="grow" href={`/channels/${c.id}`}>
+                  {c.title}
+                </a>
                 <form method="post" action={`/channels/${c.id}/archive`} class="inline">
                   <input type="hidden" name="archived" value="0" />
                   <button class="link">Вернуть</button>
                 </form>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         </details>
       )}
     </Layout>

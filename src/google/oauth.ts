@@ -15,6 +15,14 @@ export const GMAIL_SCOPES = [
 /** See calendars and busy times, and add or change events. Optional: the owner may untick it. */
 export const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events'];
 
+export const DRIVE_SCOPES = ['https://www.googleapis.com/auth/drive.readonly'];
+
+/** Drive is optional too: read-only, to find and read the owner's files. */
+export function hasDrive(connection: Connection | undefined): boolean {
+  const granted = connection?.scopes.split(' ') ?? [];
+  return DRIVE_SCOPES.every((s) => granted.includes(s));
+}
+
 export function hasCalendar(connection: Connection | undefined): boolean {
   const granted = connection?.scopes.split(' ') ?? [];
   return CALENDAR_SCOPES.every((s) => granted.includes(s));
@@ -34,7 +42,7 @@ export function authorizeUrl(state: string): string {
     client_id: config.GOOGLE_CLIENT_ID ?? '',
     redirect_uri: redirectUri(),
     response_type: 'code',
-    scope: [...GMAIL_SCOPES, ...CALENDAR_SCOPES].join(' '),
+    scope: [...GMAIL_SCOPES, ...CALENDAR_SCOPES, ...DRIVE_SCOPES].join(' '),
     access_type: 'offline',
     prompt: 'consent',
     include_granted_scopes: 'true',

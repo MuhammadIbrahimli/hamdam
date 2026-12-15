@@ -6,6 +6,7 @@ import { useBrowser } from '../src/browser/index.ts';
 import { forgetAccessTokens } from '../src/google/oauth.ts';
 import { useHttp } from '../src/http.ts';
 import { resetPushKeys, usePushSender } from '../src/push.ts';
+import { useMcpConnector } from '../src/plugins/mcp.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -21,4 +22,5 @@ afterEach(() => {
   usePushSender(undefined);
   forgetAccessTokens();
   resetPushKeys();
+  useMcpConnector(undefined);
 });

@@ -33,7 +33,7 @@ export function RulesSection(props: { userId: number }) {
   const active = userRules(props.userId, 'active');
   return (
     <section>
-      <h1>Постоянные правила</h1>
+      <h2>Постоянные правила</h2>
       <p class="muted">
         Как поступать всегда, твоими словами. Я учитываю их в каждом ответе и задаче. Правило может снять кнопку только для писем на
         один адрес или домен; оплаты и смена паролей всегда ждут кнопки.

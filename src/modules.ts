@@ -6,3 +6,5 @@ import './web/usage.tsx';
 import './web/rules.tsx';
 import './web/style.tsx';
 import './web/channels.tsx';
+import './web/create.tsx';
+import './web/plugins.tsx';

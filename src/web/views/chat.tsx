@@ -1,5 +1,6 @@
 import type { ModelMessage } from 'ai';
 import type { PendingApproval, StoredMessage } from '../../chat/store.ts';
+import { Icon, Logo } from './icons.tsx';
 import { Layout } from './layout.tsx';
 import { RuleProposals } from './rules.tsx';
 
@@ -32,7 +33,7 @@ export function ApprovalCards(props: { approvals: ApprovalCard[] }) {
     <section id="approvals">
       {props.approvals.map((a) => (
         <form class="card approval" data-approval={a.approvalId}>
-          {a.taskTitle && <p class="muted">Задача «{a.taskTitle}»</p>}
+          <p class="muted small">{a.taskTitle ? `Задача «${a.taskTitle}» · ` : ''}Нужно твоё решение</p>
           <h3>{a.label}</h3>
           {a.reason && <p>{a.reason}</p>}
           <Details input={a.input} />
@@ -56,19 +57,32 @@ export function ChatPage(props: {
   approvals: ApprovalCard[];
   /** A channel's chat: its title, topic and where the composer posts. */
   channel?: { id: number; title: string; topic: string | null };
+  /** Text to put in the composer, from a template on the Create page. */
+  draft?: string;
 }) {
   const channel = props.channel;
   const visible = props.messages.filter((m) => !m.hidden && m.message.role !== 'tool' && textOf(m.message).trim());
+  const first = props.user.name.split(/\s+/)[0];
   return (
-    <Layout title={channel ? channel.title : 'Чат'} user={props.user} active={channel ? 'channels' : 'chat'}>
+    <Layout title={channel ? channel.title : 'Чат'} user={props.user} active={channel ? 'channels' : 'chat'} back={channel ? '/channels' : undefined} page="chat">
       {channel && (
         <header class="channel-head">
+          <span class="tile accent">
+            <Icon name="hash" />
+          </span>
           <h1>{channel.title}</h1>
-          {channel.topic && <p class="muted">{channel.topic}</p>}
           <form method="post" action={`/channels/${channel.id}/archive`} class="inline">
             <button class="link">В архив</button>
           </form>
+          {channel.topic && <p class="muted">{channel.topic}</p>}
         </header>
+      )}
+      {!channel && visible.length === 0 && props.approvals.length === 0 && (
+        <div class="empty-chat">
+          <Logo size={52} />
+          <h1>Чем помочь, {first}?</h1>
+          <p>Дай задачу целиком, я разберу её на шаги и вернусь с результатом.</p>
+        </div>
       )}
       <section id="messages" class="messages">
         {visible.map((m) => (
@@ -78,9 +92,21 @@ export function ChatPage(props: {
       <RuleProposals userId={props.user.id} />
       <ApprovalCards approvals={props.approvals} />
       <form id="composer" class="composer" data-url={channel ? `/channels/${channel.id}/chat` : undefined}>
-        <textarea name="text" rows={2} placeholder="Напиши или надиктуй, что нужно" required></textarea>
-        <button type="button" id="mic" class="mic" hidden title="Надиктовать">Голос</button>
-        <button class="primary">Отправить</button>
+        <textarea name="text" rows={2} placeholder="Напиши или надиктуй, что нужно" required>
+          {props.draft ?? ''}
+        </textarea>
+        <div class="actions">
+          <a class="round" href="/create" aria-label="Шаблоны и новое">
+            <Icon name="create" size={20} />
+          </a>
+          <span class="spacer"></span>
+          <button type="button" id="mic" class="round mic" hidden title="Надиктовать" aria-label="Надиктовать">
+            <Icon name="mic" size={20} />
+          </button>
+          <button class="primary send" title="Отправить" aria-label="Отправить">
+            <Icon name="send" size={20} />
+          </button>
+        </div>
       </form>
     </Layout>
   );
