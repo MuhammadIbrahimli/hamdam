@@ -16,6 +16,53 @@
     return el;
   };
 
+  // Voice: dictate with the browser's own speech recognition, hear replies with its speech.
+  const lang = document.documentElement.lang === 'ru' ? 'ru-RU' : document.documentElement.lang || 'ru-RU';
+  const speaking = () => 'speechSynthesis' in window && speechSynthesis.speaking;
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    const utterance = new SpeechSynthesisUtterance(text.slice(0, 3000));
+    utterance.lang = lang;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(utterance);
+  }
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const mic = document.getElementById('mic');
+  if (Recognition && mic) {
+    mic.hidden = false;
+    let active = null;
+    mic.addEventListener('click', () => {
+      if (active) return active.stop();
+      const field = composer.elements.namedItem('text');
+      const before = field.value ? field.value.trimEnd() + ' ' : '';
+      active = new Recognition();
+      active.lang = lang;
+      active.interimResults = true;
+      active.continuous = true;
+      mic.classList.add('on');
+      mic.textContent = 'Стоп';
+      active.onresult = (e) => {
+        field.value = before + Array.from(e.results).map((r) => r[0].transcript).join('');
+      };
+      active.onend = () => {
+        active = null;
+        mic.classList.remove('on');
+        mic.textContent = 'Голос';
+        // A spoken message goes out by itself, and the answer is read aloud.
+        if (field.value.trim() && field.value.trim() !== before.trim()) {
+          localStorage.setItem('hamdam-speak', '1');
+          composer.requestSubmit();
+        }
+      };
+      active.onerror = () => active && active.stop();
+      active.start();
+    });
+  }
+  composer.addEventListener('submit', (e) => {
+    // Typing switches reading aloud off again; dictating switched it on.
+    if (e.submitter) localStorage.setItem('hamdam-speak', '0');
+  });
+
   async function streamTo(url, body) {
     const reply = bubble('assistant pending', '…');
     let text = '';
@@ -55,7 +102,8 @@
       }
     }
     reply.classList.remove('pending');
-    if (needsReload) window.location.reload();
+    if (text && localStorage.getItem('hamdam-speak') === '1') speak(text);
+    if (needsReload) setTimeout(() => window.location.reload(), speaking() ? 400 : 0);
   }
 
   composer.addEventListener('submit', async (e) => {
@@ -71,7 +119,7 @@
   composer.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      composer.requestSubmit();
+      composer.requestSubmit(composer.querySelector('button.primary'));
     }
   });
 

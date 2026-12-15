@@ -62,7 +62,8 @@ export function ChatPage(props: { user: { id: number; name: string }; messages: 
       <RuleProposals userId={props.user.id} />
       <ApprovalCards approvals={props.approvals} />
       <form id="composer" class="composer">
-        <textarea name="text" rows={2} placeholder="Напиши, что нужно" required></textarea>
+        <textarea name="text" rows={2} placeholder="Напиши или надиктуй, что нужно" required></textarea>
+        <button type="button" id="mic" class="mic" hidden title="Надиктовать">Голос</button>
         <button class="primary">Отправить</button>
       </form>
     </Layout>

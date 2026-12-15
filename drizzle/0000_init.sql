@@ -217,6 +217,7 @@ CREATE TABLE `users` (
 	`model_main` text,
 	`model_fast` text,
 	`daily_limit_usd` real,
+	`writing_style` text,
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL
 );

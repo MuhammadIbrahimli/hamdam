@@ -2,6 +2,8 @@ import { actionKinds, alwaysAsk, type ActionKind } from '../../config.ts';
 import { keyStatus, knownModels, providers } from '../../ai/model.ts';
 import { Layout } from './layout.tsx';
 import { RulesSection } from './rules.tsx';
+import { StyleSection } from './style.tsx';
+import { googleConnection } from '../../google/oauth.ts';
 
 type ModelUser = { modelMain?: string | null; modelFast?: string | null };
 
@@ -49,7 +51,7 @@ function ModelSettings(props: { user: ModelUser; defaults: { main: string; fast:
 }
 
 export function SettingsPage(props: {
-  user: { id: number; name: string; autoApprove: string[] } & ModelUser;
+  user: { id: number; name: string; autoApprove: string[]; writingStyle?: string | null } & ModelUser;
   defaults: { main: string; fast: string };
   saved?: boolean;
   error?: string;
@@ -80,6 +82,7 @@ export function SettingsPage(props: {
       </form>
       <ModelSettings user={props.user} defaults={props.defaults} error={props.error} />
       <RulesSection userId={props.user.id} />
+      <StyleSection style={props.user.writingStyle} gmail={!!googleConnection(props.user.id)} />
       {props.extra}
     </Layout>
   );

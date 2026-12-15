@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "da60934d-8051-4cd2-9348-04289110380f",
+  "id": "8e765005-8b72-4d41-bf64-ac88221ce474",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "app_values": {
@@ -1527,6 +1527,13 @@
         "daily_limit_usd": {
           "name": "daily_limit_usd",
           "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "writing_style": {
+          "name": "writing_style",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
