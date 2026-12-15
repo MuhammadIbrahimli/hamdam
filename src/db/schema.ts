@@ -28,6 +28,8 @@ export const users = sqliteTable('users', {
   dailyLimitUsd: real('daily_limit_usd'),
   /** How he writes, for drafts in his name: form only, never content. */
   writingStyle: text('writing_style'),
+  /** The owner's Telegram user id once linked; the bot answers nobody else. */
+  telegramId: text('telegram_id').unique(),
   ...timestamps,
 });
 

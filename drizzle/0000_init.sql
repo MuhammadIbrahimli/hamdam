@@ -250,8 +250,10 @@ CREATE TABLE `users` (
 	`model_fast` text,
 	`daily_limit_usd` real,
 	`writing_style` text,
+	`telegram_id` text,
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);
+CREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);--> statement-breakpoint
+CREATE UNIQUE INDEX `users_telegram_id_unique` ON `users` (`telegram_id`);

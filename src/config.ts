@@ -75,6 +75,24 @@ const schema = z.object({
   /** Contact for push services, as mailto: or https: (required by web push). */
   PUSH_CONTACT: z.string().default('mailto:owner@example.com'),
 
+  /**
+   * The Telegram bot's token from @BotFather. Empty means no bot. The bot
+   * fetches messages itself (long polling), so no public address is needed,
+   * and it answers only the Telegram account linked on the settings page.
+   */
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  /**
+   * The laptop's public https address for the Telegram Mini App, such as the
+   * Tailscale Funnel one (https://laptop.tail1234.ts.net). Empty: no Mini App.
+   */
+  HAMDAM_PUBLIC_URL: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.replace(/\/+$/, '') : undefined))
+    .refine((v) => !v || v.startsWith('https://'), 'HAMDAM_PUBLIC_URL must start with https://'),
+  /** Speech to text for voice messages, as "provider:model" (OpenAI only for now). */
+  HAMDAM_VOICE_MODEL: z.string().default('openai:gpt-4o-mini-transcribe'),
+
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),
 });

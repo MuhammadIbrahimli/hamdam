@@ -8,3 +8,4 @@ import './web/style.tsx';
 import './web/channels.tsx';
 import './web/create.tsx';
 import './web/plugins.tsx';
+import './web/telegram.tsx';

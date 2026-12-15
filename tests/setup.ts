@@ -7,6 +7,9 @@ import { forgetAccessTokens } from '../src/google/oauth.ts';
 import { useHttp } from '../src/http.ts';
 import { resetPushKeys, usePushSender } from '../src/push.ts';
 import { useMcpConnector } from '../src/plugins/mcp.ts';
+import { useTelegramToken } from '../src/telegram/api.ts';
+import { resetTelegramState } from '../src/telegram/bot.ts';
+import { useTranscriber } from '../src/telegram/voice.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -23,4 +26,7 @@ afterEach(() => {
   forgetAccessTokens();
   resetPushKeys();
   useMcpConnector(undefined);
+  resetTelegramState();
+  useTelegramToken(undefined);
+  useTranscriber(undefined);
 });

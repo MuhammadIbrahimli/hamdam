@@ -4,7 +4,8 @@ import { Icon, Logo } from './icons.tsx';
 import { Layout } from './layout.tsx';
 import { RuleProposals } from './rules.tsx';
 
-export type ApprovalCard = PendingApproval & { label: string; reason?: string; taskTitle?: string };
+export type { ApprovalCard } from '../../chat/approvals.ts';
+import type { ApprovalCard } from '../../chat/approvals.ts';
 
 export const textOf = (message: ModelMessage): string =>
   typeof message.content === 'string'

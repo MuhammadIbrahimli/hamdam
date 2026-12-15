@@ -282,3 +282,51 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
     if (drawer?.open && !e.target.closest('.drawer-panel') && !e.target.closest('.drawer > summary')) drawer.open = false;
   });
 })();
+
+// Inside Telegram: the app opened from the bot's Hamdam button.
+(() => {
+  if (sessionStorage.getItem('hamdam_tg') !== '1') return;
+  document.body.classList.add('tg');
+  const script = document.createElement('script');
+  script.src = 'https://telegram.org/js/telegram-web-app.js';
+  script.onload = () => {
+    const app = window.Telegram && window.Telegram.WebApp;
+    if (!app) return;
+    const at = (v) => app.isVersionAtLeast && app.isVersionAtLeast(v);
+    app.ready();
+    app.expand();
+    if (at('8.0') && !app.isFullscreen) app.requestFullscreen();
+    if (at('7.7')) app.disableVerticalSwipes(); // scrolling the chat must not close the app
+    const bg = getComputedStyle(document.body).backgroundColor || '#141415';
+    if (at('6.1')) { app.setHeaderColor(bg); app.setBackgroundColor(bg); }
+    if (at('7.10')) app.setBottomBarColor(bg);
+
+    // Telegram's own back button, on every page but the chat.
+    if (at('6.1') && location.pathname !== '/') {
+      app.BackButton.show();
+      app.BackButton.onClick(() => (history.length > 1 ? history.back() : location.assign('/')));
+    }
+
+    // A light tap feel on the main buttons and on approval cards.
+    document.addEventListener('click', (event) => {
+      const target = event.target.closest && event.target.closest('button.primary, form[data-approval] button, .suggestion');
+      if (target && app.HapticFeedback) app.HapticFeedback.impactOccurred('light');
+      const link = event.target.closest && event.target.closest('a[href^="http"]');
+      if (link && new URL(link.href).origin !== location.origin) {
+        event.preventDefault();
+        app.openLink(link.href);
+      }
+    });
+
+    // "Add to home screen" on the Telegram settings page.
+    document.querySelectorAll('[data-tg-home]').forEach((button) => {
+      if (!at('8.0')) return;
+      app.checkHomeScreenStatus((status) => {
+        button.hidden = status === 'added' || status === 'unsupported';
+      });
+      button.hidden = false;
+      button.addEventListener('click', () => app.addToHomeScreen());
+    });
+  };
+  document.head.appendChild(script);
+})();

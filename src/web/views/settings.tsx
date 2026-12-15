@@ -96,6 +96,7 @@ export function SettingsPage(props: {
         <Row href="/plugins" icon="plug" label="Плагины" meta={`${connectedPluginCount(user)} подключено`} />
         <Row href="/vault" icon="key" label="Сайты и логины" />
         <Row href="/connections" icon="bell" label="Почта и уведомления" meta={google ? google.account : 'не подключено'} />
+        <Row href="/telegram" icon="plane" label="Telegram" meta={(user as { telegramId?: string | null }).telegramId ? 'подключён' : 'не подключён'} />
       </div>
       <div class="group">
         <Row href="/memory" icon="memory" label="Память" />

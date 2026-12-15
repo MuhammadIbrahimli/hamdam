@@ -9,7 +9,15 @@ import { appendMessages, currentSuggestions, mainConversation, pendingApprovals,
 import { splitSuggestions, visiblePrefix, withoutSuggestions } from './suggestions.ts';
 
 export type TurnInput =
-  | { kind: 'text'; text: string; hidden?: boolean }
+  | {
+      kind: 'text';
+      text: string;
+      hidden?: boolean;
+      /** Pictures or file contents sent with the words, seen in this turn only. */
+      attachments?: UserPart[];
+      /** What the saved message says about the attachments afterwards, so the history stays small. */
+      attachmentNote?: string;
+    }
   | { kind: 'approval'; approvalId: string; approved: boolean; reason?: string };
 
 export type TurnEvent =
@@ -19,7 +27,17 @@ export type TurnEvent =
   | { type: 'error'; message: string }
   | { type: 'done'; text: string; stepLimited: boolean; approvals: number; suggestions: string[] };
 
-export type TurnOptions = { conversationId?: number; role?: AgentRole; task?: Task; channel?: Channel; model?: ModelRole };
+export type UserPart = { type: 'image'; image: string; mediaType: string } | { type: 'file'; data: string; mediaType: string; filename?: string } | { type: 'text'; text: string };
+
+export type TurnOptions = {
+  conversationId?: number;
+  role?: AgentRole;
+  task?: Task;
+  channel?: Channel;
+  model?: ModelRole;
+  /** Stops the answer midway, as the Stop button in Telegram does. */
+  signal?: AbortSignal;
+};
 
 const running = new Set<number>();
 
@@ -42,8 +60,11 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     // step without its card, even a kind the owner switched to "no need to ask".
     const strict = input.kind === 'text' && currentSuggestions(storedMessages(conversationId)).includes(input.text);
 
+    let userRow: number | undefined;
     if (input.kind === 'text') {
-      appendMessages(conversationId, [{ role: 'user', content: input.text }], input.hidden);
+      declineOpenApprovals(conversationId);
+      const content = input.attachments?.length ? [{ type: 'text', text: input.text }, ...input.attachments] : input.text;
+      [userRow] = appendMessages(conversationId, [{ role: 'user', content } as ModelMessage], input.hidden);
     } else {
       const pending = pendingApprovals(conversationId).find((p) => p.approvalId === input.approvalId);
       if (!pending) throw new TurnError('not-pending');
@@ -67,7 +88,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     let approvals = 0;
 
     try {
-      const result = await agent.stream({ messages });
+      const result = await agent.stream({ messages, abortSignal: options.signal });
       for await (const part of result.fullStream) {
         switch (part.type) {
           case 'text-delta': {
@@ -124,10 +145,30 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       yield { type: 'error', message: errorMessage(error) };
     }
 
+    if (userRow !== undefined && input.kind === 'text' && input.attachments?.length) {
+      const note = input.attachmentNote ? `${input.text}\n\n${input.attachmentNote}` : input.text;
+      replaceContent(userRow, note);
+    }
+
     yield { type: 'done', text, stepLimited, approvals, suggestions };
   } finally {
     running.delete(conversationId);
   }
+}
+
+/**
+ * Words typed while a card waits are not a yes. The waiting step is turned
+ * down, so the model sees the new message and can ask again with a new card.
+ */
+function declineOpenApprovals(conversationId: number): void {
+  const open = pendingApprovals(conversationId);
+  if (!open.length) return;
+  const reason = 'Владелец написал сообщение вместо того, чтобы нажать кнопку. Шаг не сделан; если он ещё нужен, спроси снова новой карточкой.';
+  const content = open.flatMap((p) => [
+    { type: 'tool-approval-response', approvalId: p.approvalId, approved: false, reason },
+    { type: 'tool-result', toolCallId: p.toolCallId, toolName: p.toolName, output: { type: 'execution-denied', reason } },
+  ]);
+  appendMessages(conversationId, [{ role: 'tool', content } as ModelMessage]);
 }
 
 function resultPart(part: any) {

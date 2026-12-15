@@ -16,6 +16,7 @@ import {
   taskConversation,
   userConversations,
 } from '../chat/store.ts';
+import { approvalCards, routeDecision } from '../chat/approvals.ts';
 import { runTurn, TurnError, type TurnInput, type TurnOptions } from '../chat/turn.ts';
 import { actionKinds, config } from '../config.ts';
 import { db, schema } from '../db/index.ts';
@@ -24,12 +25,15 @@ import { findTask, messageTask, setTaskState } from '../tasks.ts';
 import { findChannel } from '../channels.ts';
 import { enqueue, queuedFor } from '../workers/jobs.ts';
 import { TaskPage } from './views/task.tsx';
-import { ChatPage, type ApprovalCard } from './views/chat.tsx';
+import { ChatPage } from './views/chat.tsx';
 import { LoginPage } from './views/login.tsx';
 import { MemoryPage } from './views/memory.tsx';
 import { SettingsPage } from './views/settings.tsx';
 import { keyStatus, parseModelSpec } from '../ai/model.ts';
 import { TasksPage } from './views/tasks.tsx';
+import { MiniAppStart } from './views/miniapp.tsx';
+import { telegramToken } from '../telegram/api.ts';
+import { verifyInitData } from '../telegram/miniapp.ts';
 
 export type Env = { Variables: { user: User } };
 export type AppModule = (app: Hono<Env>) => void;
@@ -42,29 +46,7 @@ export function registerModule(module: AppModule): void {
   if (!modules.includes(module)) modules.push(module);
 }
 
-/** Open approval requests in all of this owner's conversations, main chat first. */
-export function approvalCards(user: User, onlyTaskId?: number, onlyChannelId?: number): ApprovalCard[] {
-  const tasks = new Map(db().select().from(schema.tasks).where(eq(schema.tasks.userId, user.id)).all().map((t) => [t.id, t]));
-  const mainEntries = allToolEntries(user);
-  return userConversations(user.id)
-    .filter((c) => onlyTaskId === undefined || c.taskId === onlyTaskId)
-    .filter((c) => onlyChannelId === undefined || (c.channelId === onlyChannelId && c.taskId === null))
-    .sort((a, b) => (a.taskId ?? 0) - (b.taskId ?? 0))
-    .flatMap((conversation) => {
-      // A task's tools (the browser) know their own tab, so label its cards with them.
-      const task = conversation.taskId ? tasks.get(conversation.taskId) : undefined;
-      const entries = task ? { ...mainEntries, ...toolsFor(user, { role: 'worker', task }) } : mainEntries;
-      return pendingApprovals(conversation.id).map((p) => {
-        const kind = actionFor(entries[p.toolName], p.input);
-        return {
-          ...p,
-          label: kind ? actionKinds[kind] : p.toolName,
-          reason: approvalReasonFor(entries[p.toolName], p.input),
-          taskTitle: task?.title,
-        };
-      });
-    });
-}
+export { approvalCards } from '../chat/approvals.ts';
 
 /** Streams one chat turn to the browser as server-sent events. */
 export const chatStream = (c: any, user: User, input: TurnInput, options: TurnOptions = {}) =>
@@ -82,9 +64,36 @@ export const chatStream = (c: any, user: User, input: TurnInput, options: TurnOp
 export function createApp(): Hono<Env> {
   const app = new Hono<Env>();
 
-  app.use(secureHeaders());
-  app.use(csrf());
+  // Telegram Web shows the Mini App in a frame on web.telegram.org.
+  app.use(secureHeaders({ xFrameOptions: false, contentSecurityPolicy: { frameAncestors: ["'self'", 'https://web.telegram.org'] } }));
+  // Forms may come from this server's own address or its public one (the Mini App).
+  const trusted = [config.APP_URL, config.HAMDAM_PUBLIC_URL].filter(Boolean).map((url) => new URL(url!).origin);
+  app.use(csrf({ origin: (origin, c) => origin === new URL(c.req.url).origin || trusted.includes(origin) }));
   app.use('/*', serveStatic({ root: './public' }));
+
+  // The Mini App's door: Telegram's signed data stands in for the password,
+  // and only for the Telegram account linked in the settings.
+  app.get('/tg', (c) => c.html(<MiniAppStart />));
+  app.post('/tg/auth', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const token = telegramToken();
+    const telegramId = token && typeof body.initData === 'string' ? verifyInitData(body.initData, token) : undefined;
+    const user = telegramId
+      ? db().select().from(schema.users).where(eq(schema.users.telegramId, String(telegramId))).get()
+      : undefined;
+    if (!user) return c.json({ error: 'not-owner' }, 403);
+    const { token: session, expiresAt } = createSession(user.id);
+    const https = c.req.header('x-forwarded-proto') === 'https' || c.req.url.startsWith('https://') || !!config.HAMDAM_PUBLIC_URL;
+    setCookie(c, COOKIE, session, {
+      httpOnly: true,
+      // Inside Telegram Web the app sits in a frame, where only SameSite=None cookies are sent.
+      sameSite: https ? 'None' : 'Lax',
+      secure: https,
+      expires: expiresAt,
+      path: '/',
+    });
+    return c.json({ ok: true });
+  });
 
   app.get('/login', (c) => c.html(<LoginPage />));
   app.post('/login', async (c) => {
@@ -140,24 +149,14 @@ export function createApp(): Hono<Env> {
   app.post('/approvals/:approvalId', async (c) => {
     const user = c.get('user');
     const approvalId = c.req.param('approvalId');
-    const found = findPendingApproval(user.id, approvalId);
-    if (!found) return c.json({ error: 'not-pending' }, 404);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const approved = body.approved === true;
-
-    if (found.taskId === null) {
-      const channel = found.channelId ? findChannel(user.id, found.channelId) : undefined;
-      if (found.channelId && !channel) return c.json({ error: 'not-pending' }, 404);
-      return stream(c, user, { kind: 'approval', approvalId, approved }, { conversationId: found.conversationId, channel });
+    const decision = routeDecision(user, approvalId, approved);
+    if (decision.kind === 'not-pending') return c.json({ error: 'not-pending' }, 404);
+    if (decision.kind === 'turn') {
+      return stream(c, user, { kind: 'approval', approvalId, approved }, { conversationId: decision.conversationId, channel: decision.channel });
     }
-
     // A task's worker applies the decision in the background and reports back.
-    if (queuedFor(found.taskId).some((j) => j.input.kind === 'approval' && j.input.approvalId === approvalId)) {
-      return c.json({ error: 'not-pending' }, 404);
-    }
-    enqueue(user.id, found.taskId, { kind: 'approval', approvalId, approved });
-    const task = findTask(user.id, found.taskId);
-    if (task) setTaskState(task, 'working', null);
     return streamSSE(c, async (sse) => {
       await sse.writeSSE({ data: JSON.stringify({ type: 'queued' }) });
     });
