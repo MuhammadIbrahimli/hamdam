@@ -15,11 +15,26 @@ export const prices: Record<string, Price> = {
   'deepseek-flash': { input: 0.3, cachedInput: 0.006, output: 1.2 },
 };
 
-export type Usage = { inputTokens: number; cachedInputTokens: number; outputTokens: number };
+export type Usage = {
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  cacheWriteTokens?: number;
+  /** Legacy rows contain a whole turn; they cannot be tiered as single requests. */
+  meteredRequest?: boolean;
+};
 
 export function costOf(model: string, usage: Usage): number | null {
   const price = prices[model];
   if (!price) return null;
-  const fresh = Math.max(0, usage.inputTokens - usage.cachedInputTokens);
-  return (fresh * price.input + usage.cachedInputTokens * price.cachedInput + usage.outputTokens * price.output) / 1_000_000;
+  const read = Math.max(0, Math.min(usage.cachedInputTokens, usage.inputTokens));
+  const haiku = model === 'claude-haiku-5-5';
+  const write = haiku && usage.meteredRequest
+    ? Math.max(0, Math.min(usage.cacheWriteTokens ?? 0, usage.inputTokens - read))
+    : 0;
+  const fresh = Math.max(0, usage.inputTokens - read - write);
+  // Haiku 5.5 uses a 5-minute ephemeral cache. Above 100k input tokens
+  // the premium tier applies to the entire request, not just the excess.
+  const tier = haiku && usage.meteredRequest && usage.inputTokens > 100_000 ? 5 : 1;
+  return tier * (fresh * price.input + read * price.cachedInput + write * 0.125 + usage.outputTokens * price.output) / 1_000_000;
 }
