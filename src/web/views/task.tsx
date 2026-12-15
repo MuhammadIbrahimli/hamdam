@@ -19,7 +19,7 @@ export function TaskPage(props: {
   return (
     <Layout title={task.title} user={props.user} active="tasks">
       <p class="muted">
-        <a href="/tasks">Задачи</a> · {stateLabels[task.state]}
+        <a href="/tasks">Задачи</a> · {stateLabels[task.state]} · <a href={`/browser/${task.id}`}>Окно браузера</a>
       </p>
       <h1>{task.title}</h1>
       {task.question && <p class="question">{task.question}</p>}

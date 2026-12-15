@@ -1,7 +1,9 @@
-FROM node:22-bookworm-slim
+# Playwright's image already has Node and Chromium with every system library
+# it needs, so the sign-in browser works inside the container. Keep the tag
+# in step with the playwright version in package.json.
+FROM mcr.microsoft.com/playwright:v1.66.0-noble
 
-# Build tools are only for native modules (better-sqlite3) when no prebuilt binary fits.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ tini \
+RUN apt-get update && apt-get install -y --no-install-recommends tini python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -9,9 +11,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY . .
 
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DATA_DIR=/data
-RUN mkdir -p /data && chown node:node /data
-USER node
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DATA_DIR=/data PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN mkdir -p /data && chown pwuser:pwuser /data
+USER pwuser
 VOLUME ["/data"]
 EXPOSE 8080
 ENTRYPOINT ["tini", "--"]

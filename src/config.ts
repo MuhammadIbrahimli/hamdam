@@ -55,6 +55,20 @@ const schema = z.object({
   AI_BASE_URL: z.string().optional(),
   AI_API_KEY: z.string().optional(),
 
+  /**
+   * 32 random bytes in base64 that lock the saved logins. Keep it out of the
+   * data folder and back it up separately: without it the logins can't be read.
+   * `npm run vault:key` makes one.
+   */
+  HAMDAM_VAULT_KEY: z.string().optional(),
+  /** false shows the browser window on the laptop (handy while setting up). */
+  HAMDAM_BROWSER_HEADLESS: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  /** Optional path to a Chrome or Chromium to use instead of Playwright's own. */
+  HAMDAM_BROWSER_PATH: z.string().optional(),
+
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),
 });

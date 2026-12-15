@@ -228,3 +228,45 @@ export const usage = sqliteTable(
 
 export type Job = typeof jobs.$inferSelect;
 export type Routine = typeof routines.$inferSelect;
+
+/** Rights on a site: read only looks and searches; act may type and click, risky clicks still ask. */
+export const siteRights = ['read', 'act'] as const;
+export type SiteRights = (typeof siteRights)[number];
+
+/** Sites the owner set up, with what the assistant may do there. */
+export const sites = sqliteTable(
+  'sites',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    domain: text('domain').notNull(),
+    rights: text('rights', { enum: siteRights }).notNull().default('act'),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('sites_user_domain').on(t.userId, t.domain)],
+);
+
+/**
+ * Saved logins. Every secret column is sealed with HAMDAM_VAULT_KEY; the
+ * model only ever sees the label and the site.
+ */
+export const logins = sqliteTable('logins', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  siteId: integer('site_id')
+    .notNull()
+    .references(() => sites.id, { onDelete: 'cascade' }),
+  label: text('label').notNull(),
+  username: text('username').notNull(),
+  password: text('password').notNull(),
+  totp: text('totp'),
+  lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+  ...timestamps,
+});
+
+export type Site = typeof sites.$inferSelect;
+export type Login = typeof logins.$inferSelect;

@@ -43,3 +43,7 @@ td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line
 .pre { white-space: pre-wrap; }
 details { margin: 12px 0; }
 a { color: inherit; }
+
+.live { width: 100%; max-width: 1280px; border: 1px solid var(--border, #ccc); border-radius: 8px; cursor: crosshair; }
+.row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+code { font-family: ui-monospace, monospace; }

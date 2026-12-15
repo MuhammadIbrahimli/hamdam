@@ -87,3 +87,28 @@
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Live view of a task's browser: click on the picture, type below.
+(() => {
+  const img = document.getElementById('live');
+  if (!img) return;
+  const task = img.dataset.task;
+  const send = (body) =>
+    fetch(`/browser/${task}/input`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(refresh);
+  const refresh = () => {
+    img.src = `/browser/${task}/screen.jpg?t=${Date.now()}`;
+  };
+  setInterval(refresh, 1000);
+  img.addEventListener('click', (event) => {
+    const box = img.getBoundingClientRect();
+    send({ x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height });
+  });
+  const form = document.getElementById('live-type');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const field = form.elements.namedItem('text');
+    if (field.value) send({ text: field.value });
+    field.value = '';
+  });
+  form.querySelectorAll('[data-key]').forEach((button) => button.addEventListener('click', () => send({ key: button.dataset.key })));
+})();

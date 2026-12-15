@@ -4,6 +4,7 @@ import type { User } from '../db/schema.ts';
 import { coordinatorInstructions, workerInstructions } from './instructions.ts';
 import { model, modelSpec, type ModelRole } from './model.ts';
 import { requiresApproval } from './policy.ts';
+import { browserTools } from './tools/browser.ts';
 import { coordinationTools } from './tools/coordination.ts';
 import { emailTools } from './tools/email.ts';
 import { memoryTools } from './tools/memory.ts';
@@ -12,7 +13,7 @@ import type { AgentContext, HamdamTool, ToolFactory } from './tools/types.ts';
 
 export type AgentRole = AgentContext['role'];
 
-const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, emailTools];
+const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, emailTools, browserTools];
 
 /** Other modules (browser, Gmail, ...) register their tools here. */
 export function registerTools(factory: ToolFactory): void {

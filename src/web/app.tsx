@@ -5,7 +5,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
 import { streamSSE } from 'hono/streaming';
-import { actionFor, allToolEntries, approvalReasonFor } from '../ai/agent.ts';
+import { actionFor, allToolEntries, approvalReasonFor, toolsFor } from '../ai/agent.ts';
 import { relaxableKinds } from '../ai/policy.ts';
 import { attemptLogin, createSession, destroySession, userForSession } from '../auth/session.ts';
 import {
@@ -43,24 +43,25 @@ export function registerModule(module: AppModule): void {
 
 /** Open approval requests in all of this owner's conversations, main chat first. */
 export function approvalCards(user: User, onlyTaskId?: number): ApprovalCard[] {
-  const entries = allToolEntries(user);
-  const titles = new Map(
-    db().select().from(schema.tasks).where(eq(schema.tasks.userId, user.id)).all().map((t) => [t.id, t.title]),
-  );
+  const tasks = new Map(db().select().from(schema.tasks).where(eq(schema.tasks.userId, user.id)).all().map((t) => [t.id, t]));
+  const mainEntries = allToolEntries(user);
   return userConversations(user.id)
     .filter((c) => onlyTaskId === undefined || c.taskId === onlyTaskId)
     .sort((a, b) => (a.taskId ?? 0) - (b.taskId ?? 0))
-    .flatMap((conversation) =>
-      pendingApprovals(conversation.id).map((p) => {
+    .flatMap((conversation) => {
+      // A task's tools (the browser) know their own tab, so label its cards with them.
+      const task = conversation.taskId ? tasks.get(conversation.taskId) : undefined;
+      const entries = task ? { ...mainEntries, ...toolsFor(user, { role: 'worker', task }) } : mainEntries;
+      return pendingApprovals(conversation.id).map((p) => {
         const kind = actionFor(entries[p.toolName], p.input);
         return {
           ...p,
           label: kind ? actionKinds[kind] : p.toolName,
           reason: approvalReasonFor(entries[p.toolName], p.input),
-          taskTitle: conversation.taskId ? titles.get(conversation.taskId) : undefined,
+          taskTitle: task?.title,
         };
-      }),
-    );
+      });
+    });
 }
 
 export function createApp(): Hono<Env> {
