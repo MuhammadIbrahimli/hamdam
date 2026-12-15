@@ -74,7 +74,11 @@ function systemMessage(text: string, provider: string): SystemModelMessage {
     : { role: 'system', content: text };
 }
 
-export type BuildOptions = { model?: ModelRole };
+export type BuildOptions = {
+  model?: ModelRole;
+  /** Every outward step waits for its card, whatever the owner relaxed; used when the owner only tapped a suggestion. */
+  strict?: boolean;
+};
 
 export function buildAgent(user: User, context: AgentContext = { role: 'coordinator' }, options: BuildOptions = {}) {
   const entries = toolsFor(user, context);
@@ -95,6 +99,7 @@ export function buildAgent(user: User, context: AgentContext = { role: 'coordina
     toolApproval: ({ toolCall }) => {
       if (toolCall.dynamic) return 'user-approval';
       const kind = actionFor(entries[toolCall.toolName], toolCall.input);
+      if (kind && options.strict) return 'user-approval';
       if (!kind || !requiresApproval(user, kind)) return undefined;
       const entry = entries[toolCall.toolName];
       return entry?.recipients && waivedByRule(user.id, kind, entry.recipients(toolCall.input)) ? undefined : 'user-approval';

@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai';
-import type { PendingApproval, StoredMessage } from '../../chat/store.ts';
+import { currentSuggestions, type PendingApproval, type StoredMessage } from '../../chat/store.ts';
 import { Icon, Logo } from './icons.tsx';
 import { Layout } from './layout.tsx';
 import { RuleProposals } from './rules.tsx';
@@ -51,6 +51,20 @@ export function ApprovalCards(props: { approvals: ApprovalCard[] }) {
   );
 }
 
+/** One-tap answers under the newest assistant message; a tap sends the words as a message. */
+export function Suggestions(props: { list: string[] }) {
+  if (!props.list.length) return null;
+  return (
+    <div id="suggestions" class="suggestions" aria-label="Быстрые ответы">
+      {props.list.map((text) => (
+        <button type="button" class="suggestion" data-suggestion={text}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ChatPage(props: {
   user: { id: number; name: string };
   messages: StoredMessage[];
@@ -89,6 +103,7 @@ export function ChatPage(props: {
           <div class={`bubble ${m.message.role}`}>{textOf(m.message)}</div>
         ))}
       </section>
+      {props.approvals.length === 0 && <Suggestions list={currentSuggestions(props.messages)} />}
       <RuleProposals userId={props.user.id} />
       <ApprovalCards approvals={props.approvals} />
       <form id="composer" class="composer" data-url={channel ? `/channels/${channel.id}/chat` : undefined}>

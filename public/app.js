@@ -63,9 +63,40 @@
     if (e.submitter) localStorage.setItem('hamdam-speak', '0');
   });
 
+  // One-tap answers: a tap sends the words like a typed message, nothing more.
+  const clearSuggestions = () => document.getElementById('suggestions')?.remove();
+  function showSuggestions(list) {
+    clearSuggestions();
+    if (!Array.isArray(list) || !list.length) return;
+    const box = document.createElement('div');
+    box.id = 'suggestions';
+    box.className = 'suggestions';
+    box.setAttribute('aria-label', 'Быстрые ответы');
+    for (const text of list.slice(0, 3)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'suggestion';
+      button.dataset.suggestion = text;
+      button.textContent = text;
+      box.appendChild(button);
+    }
+    messages.after(box);
+    scroll();
+  }
+  document.addEventListener('click', (e) => {
+    const chip = e.target.closest?.('[data-suggestion]');
+    if (!chip) return;
+    const field = composer.elements.namedItem('text');
+    field.value = chip.dataset.suggestion;
+    clearSuggestions();
+    composer.requestSubmit(composer.querySelector('button.primary'));
+  });
+
   async function streamTo(url, body) {
+    clearSuggestions();
     const reply = bubble('assistant pending', '…');
     let text = '';
+    let suggestions = [];
     let needsReload = false;
     const res = await fetch(url, {
       method: 'POST',
@@ -96,6 +127,8 @@
           scroll();
         } else if (event.type === 'tool' || event.type === 'approval' || event.type === 'queued') {
           needsReload = true;
+        } else if (event.type === 'done') {
+          suggestions = event.suggestions || [];
         } else if (event.type === 'error') {
           reply.textContent = text || (event.message === 'busy' ? 'Я ещё отвечаю на прошлое сообщение.' : 'Что-то пошло не так.');
         }
@@ -104,6 +137,7 @@
     reply.classList.remove('pending');
     if (text && localStorage.getItem('hamdam-speak') === '1') speak(text);
     if (needsReload) setTimeout(() => window.location.reload(), speaking() ? 400 : 0);
+    else showSuggestions(suggestions);
   }
 
   composer.addEventListener('submit', async (e) => {

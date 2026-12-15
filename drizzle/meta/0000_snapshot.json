@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "36d39456-4230-4608-8720-ef30f8a4a6c1",
+  "id": "72883e13-7d39-4f40-98f7-4eb3ae2f5980",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "app_values": {
@@ -667,6 +667,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
+        },
+        "suggestions": {
+          "name": "suggestions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",

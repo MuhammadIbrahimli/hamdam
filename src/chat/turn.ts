@@ -5,7 +5,8 @@ import { estimateTokens, roleForPrompt, type ModelRole } from '../ai/model.ts';
 import { db, schema } from '../db/index.ts';
 import type { Task, Channel, User } from '../db/schema.ts';
 import { loadPluginTools } from '../plugins/mcp.ts';
-import { appendMessages, mainConversation, pendingApprovals, replaceContent, storedMessages } from './store.ts';
+import { appendMessages, currentSuggestions, mainConversation, pendingApprovals, replaceContent, setSuggestions, storedMessages } from './store.ts';
+import { splitSuggestions, visiblePrefix, withoutSuggestions } from './suggestions.ts';
 
 export type TurnInput =
   | { kind: 'text'; text: string; hidden?: boolean }
@@ -16,7 +17,7 @@ export type TurnEvent =
   | { type: 'tool'; name: string }
   | { type: 'approval'; approvalId: string; toolName: string }
   | { type: 'error'; message: string }
-  | { type: 'done'; text: string; stepLimited: boolean; approvals: number };
+  | { type: 'done'; text: string; stepLimited: boolean; approvals: number; suggestions: string[] };
 
 export type TurnOptions = { conversationId?: number; role?: AgentRole; task?: Task; channel?: Channel; model?: ModelRole };
 
@@ -37,6 +38,9 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
 
   try {
     let approvalRow: { id: number; content: any[]; toolCallId: string } | undefined;
+    // A tapped suggestion is only words: this turn may not do any outward
+    // step without its card, even a kind the owner switched to "no need to ask".
+    const strict = input.kind === 'text' && currentSuggestions(storedMessages(conversationId)).includes(input.text);
 
     if (input.kind === 'text') {
       appendMessages(conversationId, [{ role: 'user', content: input.text }], input.hidden);
@@ -54,8 +58,11 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     await loadPluginTools(user).catch(() => undefined);
     const messages = storedMessages(conversationId).map((m) => m.message);
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
-    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)) });
+    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)), strict });
+    let raw = '';
+    let shown = 0;
     let text = '';
+    let suggestions: string[] = [];
     let stepLimited = false;
     let approvals = 0;
 
@@ -63,10 +70,16 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       const result = await agent.stream({ messages });
       for await (const part of result.fullStream) {
         switch (part.type) {
-          case 'text-delta':
-            text += part.text;
-            yield { type: 'text', delta: part.text };
+          case 'text-delta': {
+            // The suggestion line at the end is never shown as text, not even in part.
+            raw += part.text;
+            const visible = visiblePrefix(raw);
+            if (visible.length > shown) {
+              yield { type: 'text', delta: visible.slice(shown) };
+              shown = visible.length;
+            }
             break;
+          }
           case 'tool-call':
             yield { type: 'tool', name: part.toolName };
             break;
@@ -90,17 +103,28 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
         }
       }
       if (approvalRow) replaceContent(approvalRow.id, approvalRow.content);
+      ({ text, suggestions } = splitSuggestions(raw));
+      // Text held back because it looked like the start of the marker, but was not.
+      if (text.length > shown) yield { type: 'text', delta: text.slice(shown) };
       const response = await result.response;
       const steps = await result.steps;
       stepLimited = steps.at(-1)?.finishReason === 'tool-calls' && approvals === 0;
       recordUsage(user.id, options.task?.id, response.modelId, await result.totalUsage);
-      appendMessages(conversationId, dropDuplicateResults(response.messages, approvalRow?.content), input.kind === 'text' && !!input.hidden);
+      const hidden = input.kind === 'text' && !!input.hidden;
+      const saved = dropDuplicateResults(response.messages, approvalRow?.content).map(withoutSuggestions);
+      const ids = appendMessages(conversationId, saved, hidden);
+      // Only the main chat and channels offer answers, and never beside an approval card.
+      if (role !== 'coordinator' || hidden || approvals > 0) suggestions = [];
+      const last = saved.map((m, i) => ({ m, id: ids[i] })).filter(({ m }) => m.role === 'assistant').at(-1);
+      if (last && suggestions.length) setSuggestions(last.id, suggestions);
     } catch (error) {
       if (approvalRow) replaceContent(approvalRow.id, approvalRow.content);
+      text = splitSuggestions(raw).text;
+      suggestions = [];
       yield { type: 'error', message: errorMessage(error) };
     }
 
-    yield { type: 'done', text, stepLimited, approvals };
+    yield { type: 'done', text, stepLimited, approvals, suggestions };
   } finally {
     running.delete(conversationId);
   }

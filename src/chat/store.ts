@@ -2,7 +2,7 @@ import type { ModelMessage } from 'ai';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 
-export type StoredMessage = { id: number; message: ModelMessage; hidden: boolean; createdAt: Date };
+export type StoredMessage = { id: number; message: ModelMessage; hidden: boolean; suggestions: string[]; createdAt: Date };
 
 export type PendingApproval = {
   approvalId: string;
@@ -82,6 +82,7 @@ export function storedMessages(conversationId: number): StoredMessage[] {
       id: row.id,
       message: { role: row.role, content: row.content } as ModelMessage,
       hidden: row.hidden,
+      suggestions: row.suggestions ?? [],
       createdAt: row.createdAt,
     }));
 }
@@ -95,6 +96,29 @@ export function appendMessages(conversationId: number, list: ModelMessage[], hid
         .returning({ id: schema.messages.id })
         .get().id,
   );
+}
+
+export function setSuggestions(messageId: number, suggestions: string[]): void {
+  db().update(schema.messages).set({ suggestions: suggestions.length ? suggestions : null }).where(eq(schema.messages.id, messageId)).run();
+}
+
+const hasText = (message: ModelMessage): boolean =>
+  typeof message.content === 'string'
+    ? !!message.content.trim()
+    : (message.content as any[]).some((p) => p.type === 'text' && p.text?.trim());
+
+/**
+ * The one-tap answers to show now: those of the newest message the owner can
+ * see, only when it is the assistant's and no approval card is waiting.
+ */
+export function currentSuggestions(messages: StoredMessage[]): string[] {
+  const last = messages.filter((m) => !m.hidden && m.message.role !== 'tool' && hasText(m.message)).at(-1);
+  if (!last || last.message.role !== 'assistant') return [];
+  const open = new Set(
+    messages.flatMap((m) => partsOf(m.message)).filter((p) => p.type === 'tool-approval-response').map((p) => p.approvalId),
+  );
+  const waiting = messages.flatMap((m) => partsOf(m.message)).some((p) => p.type === 'tool-approval-request' && !open.has(p.approvalId));
+  return waiting ? [] : last.suggestions;
 }
 
 export function replaceContent(messageId: number, content: unknown): void {

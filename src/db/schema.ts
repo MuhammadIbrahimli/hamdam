@@ -78,6 +78,8 @@ export const messages = sqliteTable(
     role: text('role', { enum: ['user', 'assistant', 'tool'] }).notNull(),
     content: text('content', { mode: 'json' }).notNull(),
     hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
+    /** One-tap answers shown under this assistant message while it is the newest. */
+    suggestions: text('suggestions', { mode: 'json' }).$type<string[]>(),
     ...timestamps,
   },
   (t) => [index('messages_conversation_idx').on(t.conversationId)],

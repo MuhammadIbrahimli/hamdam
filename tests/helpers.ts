@@ -14,7 +14,7 @@ const usage = {
   outputTokens: { total: 5, text: 5, reasoning: undefined },
 };
 
-export type Step = { text?: string; calls?: { name: string; input: object; id?: string }[] };
+export type Step = { text?: string; deltas?: string[]; calls?: { name: string; input: object; id?: string }[] };
 
 /** A fake model that answers each call with the next scripted step. */
 export function scriptModel(steps: Step[]) {
@@ -25,8 +25,9 @@ export function scriptModel(steps: Step[]) {
       prompts.push(prompt);
       const step = steps[Math.min(index++, steps.length - 1)];
       const chunks: any[] = [];
-      if (step.text) {
-        chunks.push({ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: step.text }, { type: 'text-end', id: 't' });
+      const deltas = step.deltas ?? (step.text ? [step.text] : []);
+      if (deltas.length) {
+        chunks.push({ type: 'text-start', id: 't' }, ...deltas.map((delta) => ({ type: 'text-delta', id: 't', delta })), { type: 'text-end', id: 't' });
       }
       for (const [i, call] of (step.calls ?? []).entries()) {
         chunks.push({
