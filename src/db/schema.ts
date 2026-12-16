@@ -411,3 +411,18 @@ export const plugins = sqliteTable(
 );
 
 export type Plugin = typeof plugins.$inferSelect;
+
+/** Small downloadable work products, stored as data and never executed. */
+export const taskArtifacts = sqliteTable(
+  'task_artifacts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    taskId: integer('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    content: text('content').notNull(),
+    byteLength: integer('byte_length').notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('task_artifacts_name_idx').on(t.taskId, t.name)],
+);

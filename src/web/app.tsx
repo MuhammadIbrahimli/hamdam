@@ -21,6 +21,7 @@ import { runTurn, TurnError, type TurnInput, type TurnOptions } from '../chat/tu
 import { actionKinds, config } from '../config.ts';
 import { db, schema } from '../db/index.ts';
 import { taskStates, type User } from '../db/schema.ts';
+import { listTaskArtifacts, readTaskArtifact } from '../taskArtifacts.ts';
 import { findTask, messageTask, setTaskState } from '../tasks.ts';
 import { findChannel } from '../channels.ts';
 import { abortWorkerRun } from '../workers/cancellation.ts';
@@ -185,6 +186,17 @@ export function createApp(): Hono<Env> {
     return c.html(<TasksPage user={user} tasks={tasks} />);
   });
 
+  app.get('/tasks/:id/artifacts/:name', (c) => {
+    const user = c.get('user');
+    const artifact = readTaskArtifact(user.id, Number(c.req.param('id')), c.req.param('name'));
+    if (!artifact) return c.notFound();
+    c.header('Cache-Control', 'private, no-store');
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Security-Policy', "sandbox; default-src 'none'");
+    c.header('Content-Disposition', `attachment; filename="${artifact.name}"`);
+    return c.text(artifact.content, 200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  });
+
   app.get('/tasks/:id', (c) => {
     const user = c.get('user');
     const task = findTask(user.id, Number(c.req.param('id')));
@@ -198,6 +210,7 @@ export function createApp(): Hono<Env> {
         task={task}
         messages={messages}
         approvals={approvalCards(user, task.id)}
+        artifacts={listTaskArtifacts(user.id, task.id)}
         routines={routines}
         subtasks={subtasks}
       />,
