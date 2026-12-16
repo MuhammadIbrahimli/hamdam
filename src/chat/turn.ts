@@ -168,7 +168,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       stepLimited = steps.at(-1)?.finishReason === 'tool-calls' && approvals === 0;
       const hidden = input.kind === 'text' && !!input.hidden;
       if (role === 'worker') options.signal?.throwIfAborted();
-      const saved = dropDuplicateResults(response.messages, approvalRow?.content).map(withoutSuggestions);
+      const saved = dropDuplicateResults(response.messages, approvalRow?.content).map(withoutSuggestions).map(withoutSavedNotePayload);
       const ids = appendMessages(conversationId, saved, hidden);
       // Only the main chat and channels offer answers, and never beside an approval card.
       if (role !== 'coordinator' || hidden || approvals > 0) suggestions = [];
@@ -190,6 +190,17 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
   } finally {
     running.delete(conversationId);
   }
+}
+
+// Results are valid only in the current turn. Keep the tool protocol pair on disk,
+// not a second copy of a note the owner may later remove or unshare.
+function withoutSavedNotePayload(message: ModelMessage): ModelMessage {
+  if (message.role !== 'tool') return message;
+  return { ...message, content: message.content.map((part) =>
+    part.type === 'tool-result' && part.toolName === 'searchSavedNotes'
+      ? { ...part, output: { type: 'text', value: 'Выдача заметок не сохраняется. Если нужно, выполни новый поиск.' } }
+      : part,
+  ) };
 }
 
 function resultPart(part: any) {

@@ -12,7 +12,7 @@ export function MemoryPage(props: { user: { name: string }; memories: Memory[] }
           const source = noteSourceLink(m);
           const verified = !!m.sourceMessageId || m.ownerConfirmed;
           return (
-            <div class="item">
+            <div class="item" id={`memory-${m.id}`}>
               <span class="grow">
                 <span class={`tag ${m.kind}`}>{noteSourceLabel(m)}</span>
                 <span class="tag">{m.shared && verified ? 'все чаты' : m.channelId === null ? 'главный чат' : 'только этот канал'}</span>
