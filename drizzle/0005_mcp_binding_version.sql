@@ -1,0 +1,1 @@
+ALTER TABLE `plugins` ADD `binding_version` integer DEFAULT 1 NOT NULL;

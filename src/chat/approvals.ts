@@ -1,12 +1,13 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { actionFor, allToolEntries, approvalReasonFor, toolsFor } from '../ai/agent.ts';
+import { isRevokedPluginTool, MCP_REVOKED } from '../plugins/mcp.ts';
 import { findChannel } from '../channels.ts';
 import { actionKinds } from '../config.ts';
 import { db, schema } from '../db/index.ts';
 import type { Channel, User } from '../db/schema.ts';
 import { findTask, setTaskState } from '../tasks.ts';
 import { enqueue } from '../workers/jobs.ts';
-import { findPendingApproval, pendingApprovals, userConversations, type PendingApproval } from './store.ts';
+import { declinePendingApprovals, findPendingApproval, pendingApprovals, userConversations, type PendingApproval } from './store.ts';
 
 export type ApprovalCard = PendingApproval & {
   label: string;
@@ -30,7 +31,7 @@ export function approvalCards(user: User, onlyTaskId?: number, onlyChannelId?: n
       const task = conversation.taskId ? tasks.get(conversation.taskId) : undefined;
       if (task?.browserOwnerToken || task?.state === 'stopped' || task?.state === 'done') return [];
       const entries = task ? { ...mainEntries, ...toolsFor(user, { role: 'worker', task }) } : mainEntries;
-      return pendingApprovals(conversation.id).map((p) => {
+      return pendingApprovals(conversation.id).filter((p) => !isRevokedPluginTool(user.id, p.toolName)).map((p) => {
         const kind = actionFor(entries[p.toolName], p.input);
         return {
           ...p,
@@ -59,6 +60,10 @@ export type Decision =
 export function routeDecision(user: User, approvalId: string, approved: boolean): Decision {
   const found = findPendingApproval(user.id, approvalId);
   if (!found) return { kind: 'not-pending' };
+  if (isRevokedPluginTool(user.id, found.pending.toolName)) {
+    declinePendingApprovals(found.conversationId, MCP_REVOKED, (p) => p.approvalId === approvalId);
+    return { kind: 'not-pending' };
+  }
   if (found.taskId === null) {
     const channel = found.channelId ? findChannel(user.id, found.channelId) : undefined;
     if (found.channelId && !channel) return { kind: 'not-pending' };

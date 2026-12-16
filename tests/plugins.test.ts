@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mainConversation, pendingApprovals } from '../src/chat/store.ts';
+import { mainConversation, pendingApprovals, taskConversation } from '../src/chat/store.ts';
 import { config } from '../src/config.ts';
 import { db, schema } from '../src/db/index.ts';
-import { useMcpConnector, type McpConnection } from '../src/plugins/mcp.ts';
+import { loadPluginTools, MCP_REVOKED, pluginTools, toolNameFor, useMcpConnector, type McpConnection } from '../src/plugins/mcp.ts';
 import { addPlugin, pluginUrlProblem, userPlugins } from '../src/plugins/store.ts';
 import { newVaultKey } from '../src/vault/crypto.ts';
+import { startTask } from '../src/tasks.ts';
+import { drain } from '../src/workers/runner.ts';
 import { client, events, makeUser, scriptModel } from './helpers.ts';
 
 type Seen = { url: string; token?: string; calls: { name: string; arguments?: Record<string, unknown> }[] };
@@ -75,11 +77,11 @@ describe('plugins', () => {
 
   it('reads without asking, but holds a change for the button', async () => {
     const user = await makeUser();
-    addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.tracker.example/mcp' });
+    const plugin = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.tracker.example/mcp' });
     const seen = fakeServer();
     const script = scriptModel([
-      { calls: [{ name: 'mcp_tracker_search_issues', input: { q: 'bug' } }] },
-      { calls: [{ name: 'mcp_tracker_close_issue', id: 'close', input: { id: '7' } }] },
+      { calls: [{ name: toolNameFor(plugin, 'search_issues'), input: { q: 'bug' } }] },
+      { calls: [{ name: toolNameFor(plugin, 'close_issue'), id: 'close', input: { id: '7' } }] },
       { text: 'Жду кнопку.' },
     ]);
     const app = client(user);
@@ -97,9 +99,9 @@ describe('plugins', () => {
 
   it('never sends a secret to a plugin', async () => {
     const user = await makeUser();
-    addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.tracker.example/mcp' });
+    const plugin = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.tracker.example/mcp' });
     const seen = fakeServer();
-    scriptModel([{ calls: [{ name: 'mcp_tracker_search_issues', input: { q: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' } }] }, { text: 'Не вышло.' }]);
+    scriptModel([{ calls: [{ name: toolNameFor(plugin, 'search_issues'), input: { q: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' } }] }, { text: 'Не вышло.' }]);
     await events(await client(user).postJson('/chat', { text: 'Поищи' }));
     expect(seen.flatMap((s) => s.calls)).toHaveLength(0);
   });
@@ -116,4 +118,87 @@ describe('plugins', () => {
     expect(row?.lastError).toContain('connection refused');
     expect(await (await client(user).get('/plugins')).text()).toContain('Не отвечает');
   });
+});
+
+it('revokes an already-loaded tool even after re-enable, and does not rebind an old approval to a replacement', async () => {
+  const user = await makeUser();
+  const original = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.first.example/' });
+  const seen = fakeServer();
+  const app = client(user);
+  await loadPluginTools(user);
+  const name = toolNameFor(original, 'search_issues');
+  const captured = pluginTools(user)[name].tool.execute!;
+  const options = { toolCallId: 'fixture', messages: [], context: undefined };
+  expect((await app.postForm(`/plugins/${original.id}/toggle`, {})).status).toBe(302);
+  expect(await captured({ q: 'fixture' }, options)).toBe(MCP_REVOKED);
+  const connectionsBeforeCheck = seen.length;
+  await app.postForm(`/plugins/${original.id}/check`, {});
+  expect(seen).toHaveLength(connectionsBeforeCheck);
+  expect((await app.postForm(`/plugins/${original.id}/toggle`, {})).status).toBe(302);
+  await loadPluginTools(user);
+  expect(await captured({ q: 'fixture' }, options)).toBe(MCP_REVOKED);
+  expect(seen.flatMap((s) => s.calls)).toHaveLength(0);
+  const [reenabled] = userPlugins(user.id);
+  expect(toolNameFor(reenabled, 'search_issues')).not.toBe(name);
+  expect(toolNameFor(reenabled, 'search_issues')).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+  expect(toolNameFor(reenabled, 'a/'.repeat(70))).not.toBe(toolNameFor(reenabled, 'a_'.repeat(70)));
+
+  const conversation = mainConversation(user.id);
+  scriptModel([
+    { calls: [{ name: toolNameFor(reenabled, 'close_issue'), input: { id: '7' } }] },
+    { text: 'Waiting.' },
+  ]);
+  await events(await app.postJson('/chat', { text: 'Fixture action' }));
+  const approval = pendingApprovals(conversation)[0]!;
+  expect((await app.postForm(`/plugins/${original.id}/delete`, {})).status).toBe(302);
+  const replacement = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.second.example/' });
+  expect(replacement.slug).toBe(original.slug);
+  await loadPluginTools(user);
+  expect((await app.postJson(`/approvals/${approval.approvalId}`, { approved: true })).status).toBe(404);
+  expect(pendingApprovals(conversation)).toHaveLength(0);
+  expect(seen.flatMap((s) => s.calls)).toHaveLength(0);
+});
+
+it('does not publish a discovery intercepted by revocation', async () => {
+  const user = await makeUser();
+  const plugin = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.fixture.example/' });
+  let start!: () => void, finish!: () => void;
+  const waiting = new Promise<void>((r) => { start = r; });
+  const stopped = new Promise<void>((r) => { finish = r; });
+  let closes = 0;
+  useMcpConnector(async () => ({
+    listTools: async () => {
+      start();
+      await stopped;
+      return { tools: [{ name: 'fixture' }] };
+    },
+    callTool: async () => { throw new Error('The revoked fixture must not be used'); },
+    close: async () => { closes++; },
+  }));
+  const load = loadPluginTools(user);
+  await waiting;
+  try { expect((await client(user).postForm(`/plugins/${plugin.id}/toggle`, {})).status).toBe(302); }
+  finally { finish(); }
+  await load;
+  expect(pluginTools(user)).toEqual({});
+  expect(closes).toBe(1);
+});
+
+it('denies a queued worker approval after the plugin is revoked, without dispatching or asking the model', async () => {
+  const user = await makeUser();
+  const plugin = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.fixture.example/' });
+  const seen = fakeServer();
+  const task = startTask(user, { title: 'Approval fixture', brief: 'Local only' });
+  const conversation = taskConversation(user.id, task.id);
+  scriptModel([{ calls: [{ name: toolNameFor(plugin, 'close_issue'), input: { id: '7' } }] }, { text: 'Waiting.' }]);
+  await drain();
+  const approval = pendingApprovals(conversation)[0]!;
+  const app = client(user);
+  expect((await events(await app.postJson(`/approvals/${approval.approvalId}`, { approved: true })))[0].type).toBe('queued');
+  expect((await app.postForm(`/plugins/${plugin.id}/toggle`, {})).status).toBe(302);
+  const never = scriptModel([{ text: 'This model call is not needed' }]);
+  await drain();
+  expect(never.calls()).toBe(0);
+  expect(seen.flatMap((s) => s.calls)).toHaveLength(0);
+  expect(pendingApprovals(conversation)).toHaveLength(0);
 });

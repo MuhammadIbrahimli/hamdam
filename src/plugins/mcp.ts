@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { createMCPClient } from '@ai-sdk/mcp';
 import { jsonSchema, tool } from 'ai';
 import type { Plugin, User } from '../db/schema.ts';
 import type { HamdamTool } from '../ai/tools/types.ts';
-import { pluginToken, recordPluginCheck, userPlugins } from './store.ts';
+import { findPlugin, pluginToken, recordPluginCheck, userPlugins } from './store.ts';
 
 /** The little an MCP server must offer; tests pass a fake one. */
 export type McpToolInfo = {
@@ -43,13 +44,32 @@ let connector: McpConnector = realConnector;
 export function useMcpConnector(next?: McpConnector): void {
   connector = next ?? realConnector;
   loaded.clear();
+  loadAttempt.clear();
 }
 
 type Loaded = { at: number; entries: Record<string, HamdamTool>; connections: McpConnection[] };
 const loaded = new Map<number, Loaded>();
+const loadAttempt = new Map<number, symbol>();
 
-export const toolNameFor = (plugin: Pick<Plugin, 'slug'>, name: string) =>
-  `mcp_${plugin.slug}_${name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+export const MCP_REVOKED = 'Доступ к плагину изменился. Запроси действие заново, если подключение всё ещё нужно.';
+
+export function toolNameFor(plugin: Pick<Plugin, 'id' | 'bindingVersion' | 'slug'>, name: string): string {
+  const digest = createHash('sha256').update(name).digest('hex').slice(0, 16);
+  return `mcp_b${plugin.id}v${plugin.bindingVersion}_${digest}_${plugin.slug}_${name}`
+    .replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+}
+
+function currentBinding(userId: number, id: number, version: number): boolean {
+  const plugin = findPlugin(userId, id);
+  return plugin?.enabled === true && plugin.bindingVersion === version;
+}
+
+/** Old approval names without a binding are deliberately not eligible after migration. */
+export function isRevokedPluginTool(userId: number, name: string): boolean {
+  if (!name.startsWith('mcp_')) return false;
+  const binding = /^mcp_b(\d+)v(\d+)_/.exec(name);
+  return !binding || !currentBinding(userId, Number(binding[1]), Number(binding[2]));
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -86,7 +106,9 @@ function entriesFor(plugin: Plugin, connection: McpConnection, tools: McpToolInf
         inputSchema: jsonSchema((info.inputSchema as any) ?? { type: 'object', properties: {} }),
         execute: async (input: any) => {
           try {
+            if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return MCP_REVOKED;
             const result = await connection.callTool({ name: info.name, arguments: input ?? {} });
+            if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return MCP_REVOKED;
             const text = wrap(plugin, resultText(result));
             return result.isError ? `Плагин вернул ошибку.\n${text}` : text;
           } catch (error) {
@@ -112,6 +134,8 @@ async function closeAll(entry: Loaded | undefined): Promise<void> {
 export async function loadPluginTools(user: Pick<User, 'id'>, now = Date.now()): Promise<void> {
   const current = loaded.get(user.id);
   if (current && now - current.at < REFRESH_MS) return;
+  const attempt = Symbol();
+  loadAttempt.set(user.id, attempt);
   const plugins = userPlugins(user.id).filter((p) => p.enabled);
   const next: Loaded = { at: now, entries: {}, connections: [] };
   await Promise.all(
@@ -119,14 +143,21 @@ export async function loadPluginTools(user: Pick<User, 'id'>, now = Date.now()):
       try {
         const connection = await withTimeout(connector(plugin, pluginToken(plugin)), CONNECT_TIMEOUT_MS);
         next.connections.push(connection);
+        if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return;
         const { tools } = await withTimeout(connection.listTools(), CONNECT_TIMEOUT_MS);
+        if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return;
         Object.assign(next.entries, entriesFor(plugin, connection, tools));
         recordPluginCheck(plugin.id, { toolCount: tools.length });
       } catch (error) {
-        recordPluginCheck(plugin.id, { error: error instanceof Error ? error.message : 'не удалось подключиться' });
+        if (currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) recordPluginCheck(plugin.id, { error: error instanceof Error ? error.message : 'не удалось подключиться' });
       }
     }),
   );
+  if (loadAttempt.get(user.id) !== attempt || plugins.some((p) => !currentBinding(user.id, p.id, p.bindingVersion))) {
+    await closeAll(next);
+    return;
+  }
+  loadAttempt.delete(user.id);
   loaded.set(user.id, next);
   await closeAll(current);
 }
@@ -135,20 +166,25 @@ export async function loadPluginTools(user: Pick<User, 'id'>, now = Date.now()):
 export async function forgetPluginTools(userId: number): Promise<void> {
   const current = loaded.get(userId);
   loaded.delete(userId);
+  loadAttempt.delete(userId);
   await closeAll(current);
 }
 
 /** The tool factory: what the last load found. */
 export function pluginTools(user: User): Record<string, HamdamTool> {
-  return loaded.get(user.id)?.entries ?? {};
+  const entries = loaded.get(user.id)?.entries ?? {};
+  return Object.fromEntries(Object.entries(entries).filter(([name]) => !isRevokedPluginTool(user.id, name)));
 }
 
 /** Tries one plugin now, for the "Проверить" button. */
 export async function checkPlugin(plugin: Plugin): Promise<{ toolCount: number } | { error: string }> {
   let connection: McpConnection | undefined;
+  if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return { error: MCP_REVOKED };
   try {
     connection = await withTimeout(connector(plugin, pluginToken(plugin)), CONNECT_TIMEOUT_MS);
+    if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return { error: MCP_REVOKED };
     const { tools } = await withTimeout(connection.listTools(), CONNECT_TIMEOUT_MS);
+    if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return { error: MCP_REVOKED };
     const result = { toolCount: tools.length };
     recordPluginCheck(plugin.id, result);
     return result;
