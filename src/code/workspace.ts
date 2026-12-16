@@ -1,3 +1,4 @@
+import { stageApprovedInputs, type ApprovedStagingInput, type HostStagingPolicy } from './sandbox-staging.ts';
 // Local prototype. Only trusted host code may construct a workspace or submit
 // an approval. This is not an OS sandbox and it must not be exposed to a shell.
 import { createHash, randomUUID } from 'node:crypto';
@@ -180,6 +181,12 @@ export class CodeWorkspace {
       if (current.mtimeNs !== end.mtimeNs || current.ctimeNs !== end.ctimeNs || end.nlink !== 1n) deny();
       return { bytes: bytes.subarray(0, at), stamp: current, mode: Number(current.mode & 0o777n) };
     } finally { await fd.close(); }
+  }
+
+  /** Trusted host call after an owner-approved list and fingerprints, never an agent tool. */
+  async stageSandboxInput(owner: string, policy: HostStagingPolicy, approved: readonly ApprovedStagingInput[]) {
+    this.checkOwner(owner);
+    return this.exclusive(() => stageApprovedInputs(this.root, policy, approved, path => this.read(owner, path)));
   }
 
   async read(owner: string, path: string) {
