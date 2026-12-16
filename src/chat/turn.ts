@@ -5,7 +5,7 @@ import { estimateTokens, roleForPrompt, type ModelRole } from '../ai/model.ts';
 import { db, schema } from '../db/index.ts';
 import type { Task, Channel, User } from '../db/schema.ts';
 import { loadPluginTools } from '../plugins/mcp.ts';
-import { appendMessages, currentSuggestions, mainConversation, pendingApprovals, replaceContent, setSuggestions, storedMessages } from './store.ts';
+import { appendMessages, currentSuggestions, declinePendingApprovals, mainConversation, pendingApprovals, replaceContent, setSuggestions, storedMessages } from './store.ts';
 import { splitSuggestions, visiblePrefix, withoutSuggestions } from './suggestions.ts';
 
 export type TurnInput =
@@ -43,6 +43,11 @@ const running = new Set<number>();
 
 export class TurnError extends Error {}
 
+/** The attempt was rejected before recording input or starting any tool. */
+export class TurnDeferred extends TurnError {
+  constructor(readonly reason: 'busy' | 'approval-pending') { super(reason); }
+}
+
 /**
  * Runs one turn of the conversation and saves every message it produces.
  * An approval decision is accepted only for a request that is still open
@@ -52,7 +57,12 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
   const conversationId = options.conversationId ?? mainConversation(user.id);
   const role = options.role ?? 'coordinator';
   if (role === 'worker') options.signal?.throwIfAborted();
-  if (running.has(conversationId)) throw new TurnError('busy');
+  if (running.has(conversationId)) throw new TurnDeferred('busy');
+  // Scheduled text is not an owner response to a waiting card. It also
+  // cannot pass unresolved tool calls on to the model as ordinary history.
+  if (input.kind === 'text' && input.hidden && pendingApprovals(conversationId).length) {
+    throw new TurnDeferred('approval-pending');
+  }
   running.add(conversationId);
 
   try {
@@ -63,7 +73,8 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
 
     let userRow: number | undefined;
     if (input.kind === 'text') {
-      declineOpenApprovals(conversationId);
+      if (!input.hidden) declinePendingApprovals(conversationId,
+        'Владелец написал сообщение вместо того, чтобы нажать кнопку. Шаг не сделан; если он ещё нужен, спроси снова новой карточкой.');
       const content = input.attachments?.length ? [{ type: 'text', text: input.text }, ...input.attachments] : input.text;
       [userRow] = appendMessages(conversationId, [{ role: 'user', content } as ModelMessage], input.hidden);
     } else {
@@ -160,21 +171,6 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
   } finally {
     running.delete(conversationId);
   }
-}
-
-/**
- * Words typed while a card waits are not a yes. The waiting step is turned
- * down, so the model sees the new message and can ask again with a new card.
- */
-function declineOpenApprovals(conversationId: number): void {
-  const open = pendingApprovals(conversationId);
-  if (!open.length) return;
-  const reason = 'Владелец написал сообщение вместо того, чтобы нажать кнопку. Шаг не сделан; если он ещё нужен, спроси снова новой карточкой.';
-  const content = open.flatMap((p) => [
-    { type: 'tool-approval-response', approvalId: p.approvalId, approved: false, reason },
-    { type: 'tool-result', toolCallId: p.toolCallId, toolName: p.toolName, output: { type: 'execution-denied', reason } },
-  ]);
-  appendMessages(conversationId, [{ role: 'tool', content } as ModelMessage]);
 }
 
 function resultPart(part: any) {
