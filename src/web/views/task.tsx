@@ -12,6 +12,7 @@ export function TaskPage(props: {
   approvals: ApprovalCard[];
   routines: Routine[];
   subtasks: Task[];
+  artifacts: { name: string; byteLength: number }[];
 }) {
   const { task } = props;
   const back = `/tasks/${task.id}`;
@@ -35,6 +36,16 @@ export function TaskPage(props: {
         </div>
       )}
       <ApprovalCards approvals={props.approvals} />
+      {props.artifacts.length > 0 && (
+        <section>
+          <h2>Файлы задачи</h2>
+          <ul class="card">
+            {props.artifacts.map((file) => (
+              <li><a href={`${back}/artifacts/${encodeURIComponent(file.name)}`} download>{file.name}</a> <span class="muted">{file.byteLength} Б</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
       {task.steps.length > 0 && (
         <ul class="steps card">
           {task.steps.map((s) => (

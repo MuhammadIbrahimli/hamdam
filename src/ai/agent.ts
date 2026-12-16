@@ -15,12 +15,13 @@ import { driveTools } from './tools/drive.ts';
 import { pluginTools } from '../plugins/mcp.ts';
 import { memoryTools } from './tools/memory.ts';
 import { ruleTools } from './tools/rules.ts';
+import { artifactTools } from './tools/artifacts.ts';
 import { taskTools } from './tools/tasks.ts';
 import type { AgentContext, HamdamTool, ToolFactory } from './tools/types.ts';
 
 export type AgentRole = AgentContext['role'];
 
-const factories: ToolFactory[] = [taskTools, coordinationTools, memoryTools, ruleTools, emailTools, calendarTools, driveTools, browserTools, pluginTools];
+const factories: ToolFactory[] = [taskTools, artifactTools, coordinationTools, memoryTools, ruleTools, emailTools, calendarTools, driveTools, browserTools, pluginTools];
 
 /** Other modules (browser, Gmail, ...) register their tools here. */
 export function registerTools(factory: ToolFactory): void {
