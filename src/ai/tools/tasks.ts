@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '../../db/index.ts';
 import type { TaskStep, User } from '../../db/schema.ts';
-import { findTask } from '../../tasks.ts';
+import { findAgentTask, TASK_NOT_FOUND } from './taskScope.ts';
 import type { AgentContext, HamdamTool } from './types.ts';
 
 const MAX_STEPS = 12;
@@ -39,8 +39,8 @@ export function taskTools(user: User, context: AgentContext): Record<string, Ham
           addSteps: z.string().max(2000).optional(),
         }),
         execute: async ({ taskId, finishedStep, addSteps }) => {
-          const task = findTask(user.id, ownTask?.id ?? taskId!);
-          if (!task) return 'Такой задачи нет.';
+          const task = findAgentTask(user, context, taskId);
+          if (!task) return TASK_NOT_FOUND;
           const steps = [...task.steps];
           if (finishedStep) {
             const [name, ...rest] = finishedStep.split(':');
@@ -71,8 +71,8 @@ export function taskTools(user: User, context: AgentContext): Record<string, Ham
         description: 'Показывает задачу: состояние, шаги, последний отчёт исполнителя и вопрос к владельцу.',
         inputSchema: z.object({ taskId: z.number().int() }),
         execute: async ({ taskId }) => {
-          const task = findTask(user.id, taskId);
-          if (!task) return 'Такой задачи нет.';
+          const task = findAgentTask(user, context, taskId);
+          if (!task) return TASK_NOT_FOUND;
           const steps = task.steps.map((s) => `${s.done ? '✓' : '○'} ${s.text}${s.outcome ? `: ${s.outcome}` : ''}`);
           return [
             `#${task.id} «${task.title}», ${stateNames[task.state]}`,
