@@ -78,6 +78,7 @@ function systemMessage(text: string, provider: string): SystemModelMessage {
 export type BuildOptions = {
   model?: ModelRole;
   background?: boolean;
+  historyOmitted?: boolean;
   signal?: AbortSignal;
   /** Every outward step waits for its card, whatever the owner relaxed; used when the owner only tapped a suggestion. */
   strict?: boolean;
@@ -101,7 +102,10 @@ export function buildAgent(user: User, context: AgentContext = { role: 'coordina
   const worker = context.role === 'worker' && context.task;
   const role = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
   const spec = modelSpec(role, user);
-  const text = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user, new Date(), context.channel);
+  const instructions = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user, new Date(), context.channel);
+  const text = options.historyOmitted
+    ? instructions + '\nСтарая часть переписки не передана в этот запуск. Опирайся на бриф, записанные шаги, последний отчёт и доступные сообщения. Не считай отсутствующие решения принятыми. Если существенных данных не хватает, запроси их; не угадывай.'
+    : instructions;
 
   const background = Boolean(worker) || options.background === true;
   const lm = model(role, user);

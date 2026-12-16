@@ -63,6 +63,18 @@ describe('atomic automatic model budget', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it('rejects an oversized final provider prompt before reserving or calling', async () => {
+    const user = await withLimit(1);
+    const call = vi.fn();
+    const guarded = guardBackgroundModel(cloneFake(call), spec, user.id);
+    const result = streamText({ model: guarded, prompt: 'x'.repeat(241_000), maxRetries: 0 });
+    await expect((async () => {
+      for await (const event of result.fullStream) if (event.type === 'error') throw event.error;
+    })()).rejects.toThrow('Контекст фона слишком большой');
+    expect(call).not.toHaveBeenCalled();
+    expect(db().select().from(schema.modelBudgetHolds).all()).toHaveLength(0);
+  });
+
   it('does not call an unpriced provider', async () => {
     const user = await withLimit(10);
     const call = vi.fn();

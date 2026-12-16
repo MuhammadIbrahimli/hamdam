@@ -1,6 +1,7 @@
 import type { ModelMessage } from 'ai';
 import { config } from '../config.ts';
 import { buildAgent, type AgentRole } from '../ai/agent.ts';
+import { backgroundHistory } from '../ai/backgroundContext.ts';
 import { estimateTokens, roleForPrompt, type ModelRole } from '../ai/model.ts';
 import { db, schema } from '../db/index.ts';
 import type { Task, Channel, User } from '../db/schema.ts';
@@ -56,6 +57,7 @@ export class TurnDeferred extends TurnError {
 export async function* runTurn(user: User, input: TurnInput, options: TurnOptions = {}): AsyncGenerator<TurnEvent> {
   const conversationId = options.conversationId ?? mainConversation(user.id);
   const role = options.role ?? 'coordinator';
+  const background = role === 'worker' || (input.kind === 'text' && input.hidden === true);
   if (role === 'worker') options.signal?.throwIfAborted();
   if (running.has(conversationId)) throw new TurnDeferred('busy');
   // Scheduled text is not an owner response to a waiting card. It also
@@ -72,6 +74,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     const strict = input.kind === 'text' && currentSuggestions(storedMessages(conversationId)).includes(input.text);
 
     let userRow: number | undefined;
+    let proposedDecision: { message: ModelMessage; toolCallId: string } | undefined;
     if (input.kind === 'text') {
       if (!input.hidden) declinePendingApprovals(conversationId,
         'Владелец написал сообщение вместо того, чтобы нажать кнопку. Шаг не сделан; если он ещё нужен, спроси снова новой карточкой.');
@@ -83,16 +86,25 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       const content = [
         { type: 'tool-approval-response', approvalId: input.approvalId, approved: input.approved, reason: input.reason },
       ];
-      const [id] = appendMessages(conversationId, [{ role: 'tool', content } as ModelMessage]);
-      approvalRow = { id, content, toolCallId: pending.toolCallId };
+      proposedDecision = { message: { role: 'tool', content } as ModelMessage, toolCallId: pending.toolCallId };
     }
 
     // Plugins (MCP servers) are listed before the agent is built; a dead one only loses its tools.
     await loadPluginTools(user).catch(() => undefined);
     if (role === 'worker') options.signal?.throwIfAborted();
-    const messages = storedMessages(conversationId).map((m) => m.message);
+    const history = storedMessages(conversationId).map((m) => m.message);
+    if (proposedDecision) history.push(proposedDecision.message);
+    const packed = background ? backgroundHistory(history) : { messages: history, omitted: 0 };
+    const messages = packed.messages;
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
-    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)), strict, signal: role === 'worker' ? options.signal : undefined, background: input.kind === 'text' && input.hidden === true });
+    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, {
+      model: roleForPrompt(wanted, estimateTokens(messages)), strict,
+      signal: role === 'worker' ? options.signal : undefined, background, historyOmitted: packed.omitted > 0,
+    });
+    if (proposedDecision) {
+      const [id] = appendMessages(conversationId, [proposedDecision.message]);
+      approvalRow = { id, content: proposedDecision.message.content as any[], toolCallId: proposedDecision.toolCallId };
+    }
     let raw = '';
     let shown = 0;
     let text = '';
