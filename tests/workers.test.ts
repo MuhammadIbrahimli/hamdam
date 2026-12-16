@@ -165,6 +165,7 @@ describe('routines and limits', () => {
       { calls: [{ name: 'createRoutine', input: { title: 'Цены', cron: '* * * * *', prompt: 'Проверь цены' } }] },
       { calls: [{ name: 'createRoutine', input: { title: 'Цены', cron: '0 9 * * *', prompt: 'Проверь цены', endsInDays: 7 } }] },
       { calls: [{ name: 'report', input: { text: 'Слежу за ценами каждый день в 9:00.', state: 'working' } }] },
+      { text: 'Жду следующей проверки.' },
     ]);
     await drain();
     const routines = db().select().from(schema.routines).all();

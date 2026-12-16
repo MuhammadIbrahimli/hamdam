@@ -146,3 +146,35 @@ export function pendingApprovals(conversationId: number): PendingApproval[] {
     })
     .filter((p): p is PendingApproval => !!p.toolName);
 }
+
+/** On a crash an approved tool may already have run. Close the incomplete
+ * transcript without handing the SDK another opportunity to execute it. */
+export function markUncertainApproval(conversationId: number, approvalId: string, reason: string): void {
+  const rows = storedMessages(conversationId);
+  const request = rows.flatMap(({ message }) => partsOf(message))
+    .find((part) => part.type === 'tool-approval-request' && part.approvalId === approvalId);
+  if (!request) return;
+  const all = rows.flatMap(({ message }) => partsOf(message));
+  if (all.some((part) => part.type === 'tool-result' && part.toolCallId === request.toolCallId)) return;
+  const call = all.find((part) => part.type === 'tool-call' && part.toolCallId === request.toolCallId);
+  const decisionRow = rows.find(({ message }) => message.role === 'tool' && partsOf(message)
+    .some((part) => part.type === 'tool-approval-response' && part.approvalId === approvalId));
+  if (!call || !decisionRow) return;
+  const response = partsOf(decisionRow.message)
+    .find((part) => part.type === 'tool-approval-response' && part.approvalId === approvalId)!;
+  replaceContent(decisionRow.id, [...partsOf(decisionRow.message), {
+    type: 'tool-result', toolCallId: request.toolCallId, toolName: call.toolName,
+    output: response.approved ? { type: 'error-text', value: reason } : { type: 'execution-denied', reason },
+  }]);
+}
+
+/** Cancel unapproved requests without executing their tools. */
+export function declinePendingApprovals(conversationId: number, reason: string): void {
+  const open = pendingApprovals(conversationId);
+  if (!open.length) return;
+  const content = open.flatMap((p) => [
+    { type: 'tool-approval-response', approvalId: p.approvalId, approved: false, reason },
+    { type: 'tool-result', toolCallId: p.toolCallId, toolName: p.toolName, output: { type: 'execution-denied', reason } },
+  ]);
+  appendMessages(conversationId, [{ role: 'tool', content } as ModelMessage]);
+}

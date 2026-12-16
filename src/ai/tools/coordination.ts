@@ -64,6 +64,7 @@ export function coordinationTools(user: User, context: AgentContext): Record<str
         execute: async ({ taskId, text }) => {
           const task = findTask(user.id, taskId);
           if (!task) return 'Такой задачи нет.';
+          if (task.state === 'stopped' || task.state === 'done') return 'Задача закрыта. Только владелец может возобновить её со страницы задачи.';
           messageTask(user, task, text, 'coordinator');
           return `Передал исполнителю задачи #${task.id}.`;
         },

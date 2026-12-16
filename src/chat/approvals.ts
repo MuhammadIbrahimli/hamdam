@@ -1,11 +1,11 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { actionFor, allToolEntries, approvalReasonFor, toolsFor } from '../ai/agent.ts';
 import { findChannel } from '../channels.ts';
 import { actionKinds } from '../config.ts';
 import { db, schema } from '../db/index.ts';
 import type { Channel, User } from '../db/schema.ts';
 import { findTask, setTaskState } from '../tasks.ts';
-import { enqueue, queuedFor } from '../workers/jobs.ts';
+import { enqueue } from '../workers/jobs.ts';
 import { findPendingApproval, pendingApprovals, userConversations, type PendingApproval } from './store.ts';
 
 export type ApprovalCard = PendingApproval & {
@@ -28,6 +28,7 @@ export function approvalCards(user: User, onlyTaskId?: number, onlyChannelId?: n
     .flatMap((conversation) => {
       // A task's tools (the browser) know their own tab, so label its cards with them.
       const task = conversation.taskId ? tasks.get(conversation.taskId) : undefined;
+      if (task?.state === 'stopped' || task?.state === 'done') return [];
       const entries = task ? { ...mainEntries, ...toolsFor(user, { role: 'worker', task }) } : mainEntries;
       return pendingApprovals(conversation.id).map((p) => {
         const kind = actionFor(entries[p.toolName], p.input);
@@ -63,11 +64,16 @@ export function routeDecision(user: User, approvalId: string, approved: boolean)
     if (found.channelId && !channel) return { kind: 'not-pending' };
     return { kind: 'turn', conversationId: found.conversationId, channel };
   }
-  if (queuedFor(found.taskId).some((j) => j.input.kind === 'approval' && j.input.approvalId === approvalId)) {
-    return { kind: 'not-pending' };
-  }
-  enqueue(user.id, found.taskId, { kind: 'approval', approvalId, approved });
-  const task = findTask(user.id, found.taskId);
-  if (task) setTaskState(task, 'working', null);
-  return { kind: 'queued', taskId: found.taskId };
+  // Serialize duplicate decisions and atomic job + task-state updates.
+  const taskId = found.taskId;
+  return db().transaction(() => {
+    const task = findTask(user.id, taskId);
+    if (!task || task.state === 'stopped' || task.state === 'done') return { kind: 'not-pending' };
+    if (!findPendingApproval(user.id, approvalId)) return { kind: 'not-pending' };
+    const active = db().select().from(schema.jobs).where(and(eq(schema.jobs.taskId, taskId), inArray(schema.jobs.status, ['queued', 'running']))).all();
+    if (active.some((j) => j.input.kind === 'approval' && j.input.approvalId === approvalId)) return { kind: 'not-pending' };
+    enqueue(user.id, taskId, { kind: 'approval', approvalId, approved });
+    setTaskState(task, 'working', null);
+    return { kind: 'queued', taskId };
+  }, { behavior: 'immediate' });
 }
