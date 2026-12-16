@@ -1,6 +1,4 @@
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { chromium, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { config } from '../config.ts';
 import { checkUrl } from './safety.ts';
 import type { BrowserDriver, BrowserTab, PageSnapshot, SignInResult } from './types.ts';
@@ -142,57 +140,97 @@ class PlaywrightTab implements BrowserTab {
   }
 }
 
-/**
- * One Chromium profile per owner, kept in the data folder, so sign-ins
- * survive restarts. Each task gets its own tab in that profile.
- */
-export class PlaywrightDriver implements BrowserDriver {
-  private contexts = new Map<number, Promise<BrowserContext>>();
-  private tabs = new Map<string, PlaywrightTab>();
+type Session = {
+  userId: number;
+  context: Promise<BrowserContext>;
+  ready: Promise<PlaywrightTab>;
+  tab?: PlaywrightTab;
+};
 
-  private context(userId: number): Promise<BrowserContext> {
-    let context = this.contexts.get(userId);
-    if (!context) {
-      const dir = join(config.DATA_DIR, 'browser', String(userId));
-      mkdirSync(dir, { recursive: true });
-      context = chromium.launchPersistentContext(dir, {
-        headless: config.HAMDAM_BROWSER_HEADLESS,
-        executablePath: config.HAMDAM_BROWSER_PATH,
-        viewport: VIEWPORT,
-        locale: config.HAMDAM_LOCALE,
-        timezoneId: config.HAMDAM_TIMEZONE,
-        acceptDownloads: false,
-      });
-      this.contexts.set(userId, context);
-    }
-    return context;
+const MAX_BROWSER_SESSIONS = 16;
+
+/** One Chromium process per owner, an in-memory context per task.
+ * No task imports a persistent profile or another task's storage. */
+export class PlaywrightDriver implements BrowserDriver {
+  private processes = new Map<number, Promise<Browser>>();
+  private sessions = new Map<string, Session>();
+
+  private process(userId: number): Promise<Browser> {
+    const existing = this.processes.get(userId);
+    if (existing) return existing;
+    const launch = chromium.launch({
+      headless: config.HAMDAM_BROWSER_HEADLESS,
+      executablePath: config.HAMDAM_BROWSER_PATH,
+    });
+    this.processes.set(userId, launch);
+    void launch.then((browser) => browser.once('disconnected', () => {
+      if (this.processes.get(userId) === launch) this.processes.delete(userId);
+    }), () => {
+      if (this.processes.get(userId) === launch) this.processes.delete(userId);
+    });
+    return launch;
   }
 
   openTab(userId: number, key: string): BrowserTab | undefined {
-    return this.tabs.get(`${userId}:${key}`);
+    return this.sessions.get(`${userId}:${key}`)?.tab;
   }
 
   async tab(userId: number, key: string): Promise<BrowserTab> {
     const id = `${userId}:${key}`;
-    const existing = this.tabs.get(id);
-    if (existing) return existing;
-    const context = await this.context(userId);
-    const page = await context.newPage();
-    // Block requests to the laptop and the home network from inside pages too.
-    await page.route('**/*', (route) => {
-      const url = route.request().url();
-      const web = url.startsWith('http:') || url.startsWith('https:');
-      return !web || checkUrl(url).ok ? route.continue() : route.abort();
+    const existing = this.sessions.get(id);
+    if (existing) return existing.ready;
+    if (this.sessions.size >= MAX_BROWSER_SESSIONS) throw new Error('Слишком много открытых браузерных задач. Заверши ненужные задачи.');
+
+    const context = this.process(userId).then((browser) => browser.newContext({
+      viewport: VIEWPORT,
+      locale: config.HAMDAM_LOCALE,
+      timezoneId: config.HAMDAM_TIMEZONE,
+      acceptDownloads: false,
+      serviceWorkers: 'block',
+    }));
+    const ready = context.then(async (current) => {
+      // Apply the existing URL checks to all pages, including new windows.
+      await current.route('**/*', (route) => {
+        const url = route.request().url();
+        const web = url.startsWith('http:') || url.startsWith('https:');
+        return !web || checkUrl(url).ok ? route.continue() : route.abort();
+      });
+      const page = await current.newPage();
+      if (this.sessions.get(id) !== session) {
+        await current.close().catch(() => {});
+        throw new Error('Браузер задачи уже закрыт.');
+      }
+      const tab = new PlaywrightTab(page);
+      session.tab = tab;
+      page.once('close', () => {
+        if (this.sessions.get(id) === session) void this.dispose(userId, key);
+      });
+      return tab;
     });
-    page.on('close', () => this.tabs.delete(id));
-    const tab = new PlaywrightTab(page);
-    this.tabs.set(id, tab);
-    return tab;
+    const session: Session = { userId, context, ready };
+    this.sessions.set(id, session);
+    void ready.catch(async () => {
+      if (this.sessions.get(id) === session) await this.dispose(userId, key);
+    });
+    return ready;
+  }
+
+  async dispose(userId: number, key: string): Promise<void> {
+    const id = `${userId}:${key}`;
+    const session = this.sessions.get(id);
+    if (!session) return;
+    this.sessions.delete(id);
+    await session.context.then((c) => c.close()).catch(() => {});
+    if ([...this.sessions.values()].some((s) => s.userId === userId)) return;
+    const process = this.processes.get(userId);
+    this.processes.delete(userId);
+    await process?.then((b) => b.close()).catch(() => {});
   }
 
   async close(): Promise<void> {
-    for (const context of this.contexts.values()) await (await context).close().catch(() => {});
-    this.contexts.clear();
-    this.tabs.clear();
+    const processes = [...this.processes.values()];
+    this.sessions.clear();
+    this.processes.clear();
+    await Promise.allSettled(processes.map(async (p) => (await p).close()));
   }
 }

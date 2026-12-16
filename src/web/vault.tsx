@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { currentDriver } from '../browser/index.ts';
+import { currentDriver, forgetSnapshot } from '../browser/index.ts';
 import { siteRights, type SiteRights } from '../db/schema.ts';
 import { findTask, messageTask } from '../tasks.ts';
 import { vaultReady } from '../vault/crypto.ts';
@@ -218,14 +218,14 @@ export function vaultModule(app: Hono<Env>): void {
     const user = c.get('user');
     const task = findTask(user.id, Number(c.req.param('taskId')));
     if (!task) return c.notFound();
-    return c.html(<LivePage user={user} taskId={task.id} title={task.title} open={!!liveTab(user.id, task.id)} />);
+    return c.html(<LivePage user={user} taskId={task.id} title={task.title} open={task.state !== 'done' && task.state !== 'stopped' && !!liveTab(user.id, task.id)} />);
   });
 
   app.get('/browser/:taskId/screen.jpg', async (c) => {
     const user = c.get('user');
     const task = findTask(user.id, Number(c.req.param('taskId')));
     const tab = task && liveTab(user.id, task.id);
-    if (!tab) return c.notFound();
+    if (!tab || task.state === 'done' || task.state === 'stopped') return c.notFound();
     const image = await tab.screenshot();
     return c.body(new Uint8Array(image), 200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' });
   });
@@ -234,15 +234,20 @@ export function vaultModule(app: Hono<Env>): void {
     const user = c.get('user');
     const task = findTask(user.id, Number(c.req.param('taskId')));
     const tab = task && liveTab(user.id, task.id);
-    if (!tab) return c.notFound();
+    if (!tab || task.state === 'done' || task.state === 'stopped') return c.notFound();
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const current = findTask(user.id, task.id);
+    if (!current || current.state === 'stopped' || current.state === 'done' || liveTab(user.id, task.id) !== tab) return c.notFound();
     if (typeof body.x === 'number' && typeof body.y === 'number') {
       const { width, height } = tab.viewport();
       if (body.x < 0 || body.y < 0 || body.x > 1 || body.y > 1) return c.json({ ok: false }, 400);
+      forgetSnapshot(user.id, `task-${task.id}`);
       await tab.mouseClick(body.x * width, body.y * height);
     } else if (typeof body.text === 'string' && body.text.length <= 2000) {
+      forgetSnapshot(user.id, `task-${task.id}`);
       await tab.keyboardType(body.text);
     } else if (typeof body.key === 'string' && KEYS.has(body.key)) {
+      forgetSnapshot(user.id, `task-${task.id}`);
       await tab.press(body.key);
     } else {
       return c.json({ ok: false }, 400);
@@ -253,7 +258,8 @@ export function vaultModule(app: Hono<Env>): void {
   app.post('/browser/:taskId/done', async (c) => {
     const user = c.get('user');
     const task = findTask(user.id, Number(c.req.param('taskId')));
-    if (!task) return c.notFound();
+    if (!task || task.state === 'done' || task.state === 'stopped' || !liveTab(user.id, task.id)) return c.notFound();
+    forgetSnapshot(user.id, `task-${task.id}`);
     messageTask(user, task, 'Владелец закончил свой шаг в окне браузера. Прочитай страницу заново и продолжай.', 'owner');
     return c.redirect(`/tasks/${task.id}`);
   });

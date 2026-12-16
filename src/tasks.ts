@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { appendMessages, declinePendingApprovals, homeConversation, taskConversation } from './chat/store.ts';
 import { config } from './config.ts';
+import { disposeTaskBrowser } from './browser/index.ts';
 import { db, schema } from './db/index.ts';
 import type { Task, TaskState, User } from './db/schema.ts';
 import { notify } from './notify.ts';
@@ -72,6 +73,7 @@ export function setTaskState(task: Task, state: TaskState, question: string | nu
     db().update(schema.tasks).set({ state, question }).where(eq(schema.tasks.id, task.id)).run();
     if (state === 'done' || state === 'stopped') closeTaskQueue(task);
   }, { behavior: 'immediate' });
+  if (state === 'done' || state === 'stopped') void disposeTaskBrowser(task.userId, task.id).catch(() => {});
 }
 
 function closeTaskQueue(task: Task): void {
@@ -103,6 +105,7 @@ export async function postReport(
     if (report.state === 'done' || report.state === 'stopped') closeTaskQueue(task);
   }, { behavior: 'immediate' });
 
+  if (report.state === 'done' || report.state === 'stopped') await disposeTaskBrowser(user.id, task.id).catch(() => {});
   appendMessages(homeConversation(user.id, task.channelId), [
     { role: 'assistant', content: [{ type: 'text', text: `«${task.title}»: ${report.text}` }] },
   ]);
