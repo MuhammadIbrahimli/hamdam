@@ -4,9 +4,10 @@ import { z } from 'zod';
 import { config } from '../../config.ts';
 import { db, schema } from '../../db/index.ts';
 import { taskStates, type User } from '../../db/schema.ts';
-import { depthOf, findTask, MAX_DEPTH, MAX_OPEN_SUBTASKS, messageTask, postReport, startTask } from '../../tasks.ts';
+import { depthOf, MAX_DEPTH, MAX_OPEN_SUBTASKS, messageTask, postReport, startTask } from '../../tasks.ts';
 import { enqueue } from '../../workers/jobs.ts';
 import { and, eq, ne } from 'drizzle-orm';
+import { findAgentTask, taskScope, TASK_NOT_FOUND } from './taskScope.ts';
 import type { AgentContext, HamdamTool } from './types.ts';
 
 /** Checks a cron schedule and that its runs are not closer than the minimum gap. */
@@ -41,29 +42,32 @@ export function coordinationTools(user: User, context: AgentContext): Record<str
         steps: z.string().max(2000).optional().describe('План, по одному шагу на строку'),
       }),
       execute: async ({ title, brief, steps }) => {
-        if (ownTask) {
-          if (depthOf(ownTask) + 1 > MAX_DEPTH) return 'Подзадачи этого уровня заводить нельзя. Сделай эту часть сам.';
+        const scope = taskScope(user, context);
+        if (!scope) return TASK_NOT_FOUND;
+        const workerTask = scope.workerTask;
+        if (workerTask) {
+          if (depthOf(workerTask) + 1 > MAX_DEPTH) return 'Подзадачи этого уровня заводить нельзя. Сделай эту часть сам.';
           const open = db()
             .select()
             .from(schema.tasks)
-            .where(and(eq(schema.tasks.parentId, ownTask.id), ne(schema.tasks.state, 'done')))
+            .where(and(eq(schema.tasks.parentId, workerTask.id), ne(schema.tasks.state, 'done')))
             .all();
           if (open.length >= MAX_OPEN_SUBTASKS) return 'Открытых подзадач уже много. Дождись их отчётов.';
         }
-        const task = startTask(user, { title, brief, steps, parentId: ownTask?.id, channelId: context.channel?.id });
+        const task = startTask(user, { title, brief, steps, parentId: workerTask?.id, channelId: scope.channelId });
         return `Задача #${task.id} заведена, исполнитель начнёт работу.`;
       },
     }),
   };
 
-  if (!ownTask) {
+  if (context.role === 'coordinator') {
     tools.messageTask = {
       tool: tool({
         description: 'Передаёт исполнителю задачи новое указание или ответ владельца и будит его.',
         inputSchema: z.object({ taskId: z.number().int(), text: z.string().min(1).max(4000) }),
         execute: async ({ taskId, text }) => {
-          const task = findTask(user.id, taskId);
-          if (!task) return 'Такой задачи нет.';
+          const task = findAgentTask(user, context, taskId);
+          if (!task) return TASK_NOT_FOUND;
           if (task.state === 'stopped' || task.state === 'done') return 'Задача закрыта. Только владелец может возобновить её со страницы задачи.';
           messageTask(user, task, text, 'coordinator');
           return `Передал исполнителю задачи #${task.id}.`;
@@ -83,7 +87,9 @@ export function coordinationTools(user: User, context: AgentContext): Record<str
           question: z.string().max(300).optional(),
         }),
         execute: async ({ text, state, question }) => {
-          await postReport(user, ownTask, { text, state, question });
+          const task = findAgentTask(user, context);
+          if (!task) return TASK_NOT_FOUND;
+          await postReport(user, task, { text, state, question });
           return 'Отчёт отправлен владельцу. Закончи ход.';
         },
       }),
@@ -100,8 +106,8 @@ export function coordinationTools(user: User, context: AgentContext): Record<str
         note: z.string().min(1).max(500),
       }),
       execute: async ({ taskId, inMinutes, note }) => {
-        const task = findTask(user.id, ownTask?.id ?? taskId!);
-        if (!task) return 'Такой задачи нет.';
+        const task = findAgentTask(user, context, taskId);
+        if (!task) return TASK_NOT_FOUND;
         const at = new Date(Date.now() + inMinutes * 60_000);
         enqueue(user.id, task.id, { kind: 'text', text: `[Повторная проверка] ${note}` }, at);
         return `Проверка поставлена через ${inMinutes} мин.`;
@@ -120,13 +126,16 @@ export function coordinationTools(user: User, context: AgentContext): Record<str
         endsInDays: z.number().int().min(1).max(365).optional(),
       }),
       execute: async ({ title, cron, prompt, endsInDays }) => {
+        const scope = taskScope(user, context);
+        if (!scope) return TASK_NOT_FOUND;
         const problem = checkSchedule(cron);
         if (problem) return problem;
         const task =
-          ownTask ??
+          scope.workerTask ??
           startTask(user, {
             title: `Рутина: ${title}`,
             brief: `Регулярная работа по расписанию «${cron}». При каждом запуске: ${prompt}`,
+            channelId: scope.channelId,
           });
         db()
           .insert(schema.routines)
