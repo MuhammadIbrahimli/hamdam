@@ -225,3 +225,8 @@ npm run typecheck
 - В **Расходах** видны день, 7 дней, вход, запись и чтение кэша, выход и цена. Средний вход и доля кэша считаются по реальным полученным метрикам; до первого ответа вместо цифр будет надпись «неизвестна».
 
 Официальные источники: [цены](https://platform.claude.com/docs/en/about-claude/pricing), [count_tokens](https://platform.claude.com/docs/en/api/messages/count_tokens), [кэш](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [мышление](https://platform.claude.com/docs/en/build-with-claude/thinking), [пакеты](https://platform.claude.com/docs/en/build-with-claude/batch-processing).
+
+## Code mode: локальная проверка слоя файлов
+
+Пока это отдельная консольная проверка, а не режим чата. На Windows из папки Hamdam запусти `npm ci`, затем
+`npm run code:local -- "C:\Users\YOUR_NAME\hamdam-sandbox"`. Папку для проверки создай заранее и положи туда копию текстового файла. Выбери `edit`, укажи файл и две строки. Введи «да», чтобы применить показанную правку. Команда `undo` отдельно спросит, отменять ли её. Без сети и ключей моделей. Терминал от имени модели, доступ из телефона и постоянная история откатов в этом запуске не включены.
