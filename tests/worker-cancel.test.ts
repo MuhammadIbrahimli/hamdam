@@ -58,3 +58,45 @@ it.each(['stopped', 'done'])('aborts a running worker when the owner marks it %s
   await drain();
   expect(taskRow(task.id).report).toBe('Fresh result');
 });
+
+it('pauses work at the deadline and never retries automatically', async () => {
+  const { vi } = await import('vitest');
+  const { config } = await import('../src/config.ts');
+  const user = await makeUser();
+  const task = startTask(user, { title: 'Slow fixture', brief: 'Do not let me run indefinitely' });
+  const job = queuedFor(task.id)[0];
+  const entered = deferred<AbortSignal | undefined>();
+  const release = deferred<void>();
+  const oldLimit = config.HAMDAM_WORKER_TIMEOUT_MS;
+  config.HAMDAM_WORKER_TIMEOUT_MS = 1000;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  useModel(() => new MockLanguageModelV4({
+    doStream: async ({ abortSignal }) => {
+      entered.resolve(abortSignal);
+      await release.promise;
+      throw Error('paused fixture returned after deadline');
+    },
+  }));
+  const running = tick();
+  try {
+    const signal = await entered.promise;
+    await vi.advanceTimersByTimeAsync(999);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    expect(taskRow(task.id)).toMatchObject({ state: 'stopped', question: expect.stringContaining('Время фонового запуска истекло') });
+    expect(queuedFor(task.id)).toHaveLength(0);
+    expect(await tick()).toBe(0);
+  } finally {
+    release.resolve();
+    vi.useRealTimers();
+    config.HAMDAM_WORKER_TIMEOUT_MS = oldLimit;
+    await running;
+  }
+  expect(jobRow(job.id)).toMatchObject({ status: 'failed', error: 'deadline exceeded; outcome unknown' });
+  expect(taskRow(task.id)).toMatchObject({ state: 'stopped', report: null });
+  await client(user).postForm(`/tasks/${task.id}`, { state: 'working' });
+  scriptModel([{ text: 'Fresh result after explicit resume' }]);
+  await drain();
+  expect(taskRow(task.id).report).toBe('Fresh result after explicit resume');
+});

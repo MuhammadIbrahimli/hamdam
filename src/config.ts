@@ -30,6 +30,8 @@ const schema = z.object({
   HAMDAM_MAX_STEPS: z.coerce.number().default(20),
   /** Steps a task worker may take in one run before it is resumed. */
   HAMDAM_WORKER_STEPS: z.coerce.number().default(30),
+  /** Wall-clock limit on launching further work in one background run. */
+  HAMDAM_WORKER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(300_000),
   /** Which model the task workers use: the main one or the cheap fast one. */
   HAMDAM_WORKER_MODEL: z.enum(['main', 'fast']).default('main'),
   /** Above this many prompt tokens a fast-model turn moves to the main model. */

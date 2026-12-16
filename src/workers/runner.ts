@@ -9,7 +9,7 @@ import { ownerClock } from '../scheduler/time.ts';
 import { findTask, postReport, setTaskState, takeRun } from '../tasks.ts';
 import { claim, dueJobs, enqueue, finish, recoverInterruptedJobs } from './jobs.ts';
 import { overDailyLimit } from '../usage.ts';
-import { beginWorkerRun } from './cancellation.ts';
+import { beginWorkerRun, WorkerDeadline } from './cancellation.ts';
 
 const CONTINUE = 'Продолжай с того места, где остановился.';
 
@@ -45,7 +45,18 @@ export async function runJob(job: Job): Promise<void> {
   let failure: string | undefined;
   const fresh = findTask(user.id, task.id)!;
   const conversationId = taskConversation(user.id, task.id);
-  const run = beginWorkerRun(task.id);
+  const timeoutMessage = 'Время фонового запуска истекло. Проверь результат уже отправленного внешнего действия перед повтором.';
+  const run = beginWorkerRun(task.id, config.HAMDAM_WORKER_TIMEOUT_MS, () => {
+    try {
+      const current = findTask(user.id, task.id);
+      if (current && (current.state === 'working' || current.state === 'needs_you')) {
+        setTaskState(current, 'stopped', timeoutMessage);
+      }
+    } catch (error) {
+      // The abort remains in force even when the database is temporarily busy.
+      console.error(`[worker] Could not record deadline for job ${job.id}`, error);
+    }
+  });
   try {
     try {
       for await (const event of runTurn(user, job.input, {
@@ -61,11 +72,14 @@ export async function runJob(job: Job): Promise<void> {
       failure = error instanceof Error ? error.message : String(error);
     }
 
+    run.stopClock();
     if (run.signal.aborted) {
+      const timedOut = run.signal.reason instanceof WorkerDeadline;
       if (job.input.kind === 'approval') {
-        markUncertainApproval(conversationId, job.input.approvalId, 'Задачу остановили. Проверь результат действия перед повтором.');
+        const reason = timedOut ? timeoutMessage : 'Задачу остановили. Проверь результат действия перед повтором.';
+        markUncertainApproval(conversationId, job.input.approvalId, reason);
       }
-      return finish(job, 'stopped by owner');
+      return finish(job, timedOut ? 'deadline exceeded; outcome unknown' : 'stopped by owner');
     }
 
     const after = findTask(user.id, task.id)!;
