@@ -97,7 +97,7 @@ describe('checkpoint safety', () => {
     await mkdir(join(root, 'nested'));
     const host = await CodeWorkspace.open(owner, root);
     const p = await host.propose(owner, { kind: 'write', path: 'nested/marker.ts', content: 'approved' });
-    await rm(join(root, 'nested'));
+    await rm(join(root, 'nested'), { recursive: true });
     await symlink(outside, join(root, 'nested'), process.platform === 'win32' ? 'junction' : 'dir');
     await expect(host.apply(owner, p.id, true)).rejects.toThrow();
     expect(await readFile(join(outside, 'marker.ts'), 'utf8')).toBe('outside');
