@@ -29,5 +29,6 @@ export interface BrowserDriver {
   tab(userId: number, key: string): Promise<BrowserTab>;
   /** Tabs already open, so the live view never starts a browser by itself. */
   openTab(userId: number, key: string): BrowserTab | undefined;
+  dispose(userId: number, key: string): Promise<void>;
   close(): Promise<void>;
 }

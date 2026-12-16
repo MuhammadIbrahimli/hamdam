@@ -1,4 +1,4 @@
-import type { BrowserDriver, PageSnapshot } from './types.ts';
+import type { BrowserDriver, BrowserTab, PageSnapshot } from './types.ts';
 
 let driver: BrowserDriver | undefined;
 
@@ -31,10 +31,22 @@ export function tabKey(userId: number, key: string): string {
   return `${userId}:${key}`;
 }
 
-export function rememberSnapshot(userId: number, key: string, snapshot: PageSnapshot): void {
+export function rememberSnapshot(userId: number, key: string, tab: BrowserTab, snapshot: PageSnapshot): void {
+  if (currentDriver()?.openTab(userId, key) !== tab) return;
   snapshots.set(tabKey(userId, key), snapshot);
 }
 
 export function lastSnapshot(userId: number, key: string): PageSnapshot | undefined {
   return snapshots.get(tabKey(userId, key));
+}
+
+
+export function forgetSnapshot(userId: number, key: string): void {
+  snapshots.delete(tabKey(userId, key));
+}
+
+export async function disposeTaskBrowser(userId: number, taskId: number): Promise<void> {
+  const key = `task-${taskId}`;
+  forgetSnapshot(userId, key);
+  await currentDriver()?.dispose(userId, key);
 }

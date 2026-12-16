@@ -5,7 +5,7 @@ import { checkUrl, classifyPress, wrapPage } from '../../browser/safety.ts';
 import type { BrowserTab, PageElement } from '../../browser/types.ts';
 import type { ActionKind } from '../../config.ts';
 import type { User } from '../../db/schema.ts';
-import { postReport } from '../../tasks.ts';
+import { findTask, postReport } from '../../tasks.ts';
 import { vaultReady } from '../../vault/crypto.ts';
 import { findLogin, hostMatches, loginSummaries, openSecrets, rightsForHost } from '../../vault/store.ts';
 import { totp } from '../../vault/totp.ts';
@@ -18,6 +18,14 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
   const task = context.role === 'worker' ? context.task : undefined;
   if (!task) return {};
   const key = `task-${task.id}`;
+  const taskTab = async () => {
+    const driver = await browser();
+    const current = findTask(user.id, task.id);
+    if (!current || current.state === 'stopped' || current.state === 'done') {
+      throw new Error('Задача закрыта. Сессия браузера не открыта.');
+    }
+    return driver.tab(user.id, key);
+  };
 
   const host = (tab: BrowserTab) => {
     try {
@@ -37,7 +45,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
   };
   const read = async (tab: BrowserTab) => {
     const snapshot = await tab.snapshot();
-    rememberSnapshot(user.id, key, snapshot);
+    rememberSnapshot(user.id, key, tab, snapshot);
     return wrapPage(snapshot);
   };
   /** The page must still show the element the model (and the owner, for an approval) saw. */
@@ -65,7 +73,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
         execute: async ({ url }) => {
           const check = checkUrl(url);
           if (!check.ok) return check.reason;
-          const tab = await (await browser()).tab(user.id, key);
+          const tab = await taskTab();
           await tab.goto(check.url.toString());
           return read(tab);
         },
@@ -76,7 +84,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
       tool: tool({
         description: 'Заново читает открытую страницу: текст и элементы. Метки элементов меняются после каждого чтения.',
         inputSchema: z.object({}),
-        execute: async () => read(await (await browser()).tab(user.id, key)),
+        execute: async () => read(await taskTab()),
       }),
     },
 
@@ -88,7 +96,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
           'Нажимает элемент по метке из последнего чтения. Рискованные кнопки (оплата, отправка, публикация, удаление, безопасность) ждут кнопки владельца.',
         inputSchema: z.object({ ref: z.string().regex(/^e\d+$/) }),
         execute: async ({ ref }) => {
-          const tab = await (await browser()).tab(user.id, key);
+          const tab = await taskTab();
           const target = element(ref);
           if (!target) return 'Такой метки нет. Прочитай страницу заново.';
           const kind = classifyPress(target.name);
@@ -112,7 +120,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
           'Вписывает текст в поле по метке. submit: true нажимает Enter (отправка формы ждёт кнопки владельца, кроме поиска). Пароли сюда не вписывай: для входа есть browserSignIn.',
         inputSchema: z.object({ ref: z.string().regex(/^e\d+$/), text: z.string().max(5000), submit: z.boolean().optional() }),
         execute: async ({ ref, text, submit }) => {
-          const tab = await (await browser()).tab(user.id, key);
+          const tab = await taskTab();
           const target = element(ref);
           if (!target) return 'Такой метки нет. Прочитай страницу заново.';
           if (target.type === 'password') return 'В поле пароля пишу только через browserSignIn с сохранённым логином.';
@@ -150,7 +158,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
           if (!vaultReady()) return 'Хранилище логинов не настроено.';
           const found = findLogin(user.id, login);
           if (!found) return 'Такого логина нет. Посмотри browserLogins.';
-          const tab = await (await browser()).tab(user.id, key);
+          const tab = await taskTab();
           if (!hostMatches(host(tab), found.domain)) {
             return `Открыта страница ${host(tab) || '(пусто)'}, а логин для ${found.domain}. Открой страницу входа ${found.domain}.`;
           }
@@ -174,7 +182,7 @@ export function browserTools(user: User, context: AgentContext): Record<string, 
           'Просит владельца сделать шаг самому в живом окне браузера (капча, код из SMS, вход без сохранённого логина) и вернуть управление. После вызова закончи ход: владелец напишет, когда закончит.',
         inputSchema: z.object({ reason: z.string().min(1).max(300) }),
         execute: async ({ reason }) => {
-          const tab = await (await browser()).tab(user.id, key);
+          const tab = await taskTab();
           await postReport(user, task, {
             text: `Нужен твой шаг в браузере на ${host(tab) || 'странице'}: ${reason}. Открой окно браузера на странице задачи, сделай шаг и нажми «Готово, продолжай».`,
             state: 'needs_you',

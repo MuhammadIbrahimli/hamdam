@@ -192,3 +192,25 @@ describe('a worker in the browser', () => {
     expect(queuedFor(1)).toHaveLength(1);
   });
 });
+
+it('clears a completed task browser and its snapshot without touching another task', async () => {
+  const { eq } = await import('drizzle-orm');
+  const { browser, currentDriver, lastSnapshot } = await import('../src/browser/index.ts');
+  const user = await makeUser();
+  fakeBrowser(pages);
+  const task = startTask(user, { title: 'First', brief: 'Fixture' });
+  const other = startTask(user, { title: 'Second', brief: 'Fixture' });
+  db().update(schema.jobs).set({ status: 'done' }).where(eq(schema.jobs.taskId, other.id)).run();
+  const separate = await (await browser()).tab(user.id, `task-${other.id}`);
+  scriptModel([
+    { calls: [{ name: 'browserOpen', input: { url: SHOP } }] },
+    { text: 'Test snapshot' },
+  ]);
+  await drain();
+  expect(lastSnapshot(user.id, `task-${task.id}`)?.url).toBe(SHOP);
+  await client(user).postForm(`/tasks/${task.id}`, { state: 'done' });
+  expect(lastSnapshot(user.id, `task-${task.id}`)).toBeUndefined();
+  expect(currentDriver()?.openTab(user.id, `task-${task.id}`)).toBeUndefined();
+  expect(currentDriver()?.openTab(user.id, `task-${other.id}`)).toBe(separate);
+  expect((await client(user).postForm(`/browser/${task.id}/done`, {})).status).toBe(404);
+});

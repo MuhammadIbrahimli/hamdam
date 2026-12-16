@@ -59,6 +59,7 @@ export class FakeTab implements BrowserTab {
 
 export function fakeBrowser(pages: Record<string, FakePage>) {
   const tabs = new Map<string, FakeTab>();
+  const retired = new Map<string, FakeTab>();
   const driver: BrowserDriver = {
     async tab(userId, key) {
       const id = `${userId}:${key}`;
@@ -66,8 +67,14 @@ export function fakeBrowser(pages: Record<string, FakePage>) {
       return tabs.get(id)!;
     },
     openTab: (userId, key) => tabs.get(`${userId}:${key}`),
-    async close() {},
+    async dispose(userId, key) {
+      const id = `${userId}:${key}`;
+      const tab = tabs.get(id);
+      if (tab) retired.set(id, tab);
+      tabs.delete(id);
+    },
+    async close() { tabs.clear(); },
   };
   useBrowser(driver);
-  return { tab: (userId: number, key: string) => tabs.get(`${userId}:${key}`)! };
+  return { tab: (userId: number, key: string) => (tabs.get(`${userId}:${key}`) ?? retired.get(`${userId}:${key}`))! };
 }
