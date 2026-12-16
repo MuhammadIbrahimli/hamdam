@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { taskConversation } from '../chat/store.ts';
+import { markUncertainApproval, taskConversation } from '../chat/store.ts';
 import { runTurn } from '../chat/turn.ts';
 import { config } from '../config.ts';
 import { db, schema } from '../db/index.ts';
@@ -9,6 +9,7 @@ import { ownerClock } from '../scheduler/time.ts';
 import { findTask, postReport, setTaskState, takeRun } from '../tasks.ts';
 import { claim, dueJobs, enqueue, finish, recoverInterruptedJobs } from './jobs.ts';
 import { overDailyLimit } from '../usage.ts';
+import { beginWorkerRun } from './cancellation.ts';
 
 const CONTINUE = 'Продолжай с того места, где остановился.';
 
@@ -43,35 +44,49 @@ export async function runJob(job: Job): Promise<void> {
   let done: { text: string; stepLimited: boolean; approvals: number } | undefined;
   let failure: string | undefined;
   const fresh = findTask(user.id, task.id)!;
+  const conversationId = taskConversation(user.id, task.id);
+  const run = beginWorkerRun(task.id);
   try {
-    for await (const event of runTurn(user, job.input, {
-      conversationId: taskConversation(user.id, task.id),
-      role: 'worker',
-      task: fresh,
-    })) {
-      if (event.type === 'done') done = event;
-      if (event.type === 'error') failure = event.message;
+    try {
+      for await (const event of runTurn(user, job.input, {
+        conversationId,
+        signal: run.signal,
+        role: 'worker',
+        task: fresh,
+      })) {
+        if (event.type === 'done') done = event;
+        if (event.type === 'error') failure = event.message;
+      }
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
     }
-  } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
-  }
 
-  const after = findTask(user.id, task.id)!;
-  if (done?.approvals) {
-    setTaskState(after, 'needs_you', 'Ждёт твою кнопку подтверждения.');
-    await notify(user, { title: after.title, body: 'Нужна твоя кнопка, чтобы продолжить.', url: `/tasks/${after.id}` });
-  } else if (failure && !done?.text) {
-    setTaskState(after, 'stopped', `Ошибка: ${failure.slice(0, 200)}`);
-  } else if (after.state === 'working' && done?.stepLimited) {
-    enqueue(user.id, after.id, { kind: 'text', text: CONTINUE });
-  } else if (after.state === 'working' && after.report === reportsBefore && !hasQueued(after.id)) {
-    // The worker stopped without a report: pass its last words on, so nothing gets lost.
-    await postReport(user, after, {
-      text: done?.text?.trim() || 'Исполнитель остановился без отчёта.',
-      state: 'needs_you',
-    });
+    if (run.signal.aborted) {
+      if (job.input.kind === 'approval') {
+        markUncertainApproval(conversationId, job.input.approvalId, 'Задачу остановили. Проверь результат действия перед повтором.');
+      }
+      return finish(job, 'stopped by owner');
+    }
+
+    const after = findTask(user.id, task.id)!;
+    if (done?.approvals) {
+      setTaskState(after, 'needs_you', 'Ждёт твою кнопку подтверждения.');
+      await notify(user, { title: after.title, body: 'Нужна твоя кнопка, чтобы продолжить.', url: `/tasks/${after.id}` });
+    } else if (failure && !done?.text) {
+      setTaskState(after, 'stopped', `Ошибка: ${failure.slice(0, 200)}`);
+    } else if (after.state === 'working' && done?.stepLimited) {
+      enqueue(user.id, after.id, { kind: 'text', text: CONTINUE });
+    } else if (after.state === 'working' && after.report === reportsBefore && !hasQueued(after.id)) {
+      // The worker stopped without a report: pass its last words on, so nothing gets lost.
+      await postReport(user, after, {
+        text: done?.text?.trim() || 'Исполнитель остановился без отчёта.',
+        state: 'needs_you',
+      });
+    }
+    finish(job, failure);
+  } finally {
+    run.release();
   }
-  finish(job, failure);
 }
 
 function hasQueued(taskId: number): boolean {
