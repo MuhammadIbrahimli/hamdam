@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 import type { Plugin } from '../db/schema.ts';
+import { GITHUB_MCP } from './permissions.ts';
 import { seal, unseal } from '../vault/crypto.ts';
 
 /** https anywhere, plain http only to this computer (a server he runs himself). */
@@ -40,7 +41,7 @@ function freeSlug(userId: number, wanted: string): string {
   for (let n = 2; ; n++) if (!taken.has(`${base}${n}`)) return `${base}${n}`;
 }
 
-export function addPlugin(userId: number, input: { name: string; url: string; token?: string; slug?: string }): Plugin {
+export function addPlugin(userId: number, input: { name: string; url: string; token?: string; slug?: string; githubRepositoryReads?: boolean }): Plugin {
   const problem = pluginUrlProblem(input.url);
   if (problem) throw new Error(problem);
   const token = input.token?.trim();
@@ -52,6 +53,7 @@ export function addPlugin(userId: number, input: { name: string; url: string; to
       name: input.name.trim().slice(0, 60) || 'Плагин',
       url: input.url.trim(),
       token: token ? seal(token) : null,
+      githubRepositoryReads: input.githubRepositoryReads === true && input.url.trim() === GITHUB_MCP,
     })
     .returning()
     .get();

@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mainConversation, pendingApprovals, taskConversation } from '../src/chat/store.ts';
 import { config } from '../src/config.ts';
 import { db, schema } from '../src/db/index.ts';
-import { loadPluginTools, MCP_REVOKED, pluginTools, toolNameFor, useMcpConnector, type McpConnection } from '../src/plugins/mcp.ts';
+import { checkPlugin, loadPluginTools, MCP_REVOKED, pluginTools, toolNameFor, useMcpConnector, type McpConnection } from '../src/plugins/mcp.ts';
+import { GITHUB_MCP, GITHUB_REPOSITORY_PRESET, githubMcpRestrictions } from '../src/plugins/permissions.ts';
 import { addPlugin, pluginUrlProblem, userPlugins } from '../src/plugins/store.ts';
 import { newVaultKey } from '../src/vault/crypto.ts';
 import { startTask } from '../src/tasks.ts';
@@ -75,26 +77,68 @@ describe('plugins', () => {
     expect(userPlugins(user.id)).toHaveLength(0);
   });
 
-  it('reads without asking, but holds a change for the button', async () => {
+  it('does not trust a custom server read hint, even with a previously saved plugin auto-approve toggle', async () => {
     const user = await makeUser();
+    db().update(schema.users).set({ autoApprove: ['plugin_write'] }).where(eq(schema.users.id, user.id)).run();
     const plugin = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.tracker.example/mcp' });
     const seen = fakeServer();
     const script = scriptModel([
       { calls: [{ name: toolNameFor(plugin, 'search_issues'), input: { q: 'bug' } }] },
-      { calls: [{ name: toolNameFor(plugin, 'close_issue'), id: 'close', input: { id: '7' } }] },
-      { text: 'Жду кнопку.' },
+      { text: 'Подтверждение.' },
     ]);
     const app = client(user);
-    const out = await events(await app.postJson('/chat', { text: 'Найди баги и закрой седьмой' }));
+    const out = await events(await app.postJson('/chat', { text: 'Поищи баги' }));
     const calls = () => seen.flatMap((s) => s.calls);
-    expect(calls().map((c) => c.name)).toEqual(['search_issues']);
-    expect(JSON.stringify(script.prompts[1])).toContain('trust=\\"untrusted\\"');
+    expect(calls()).toHaveLength(0);
     expect(out.some((e) => e.type === 'approval')).toBe(true);
-    expect(await (await app.get('/')).text()).toContain('Изменить что-то через плагин');
-
+    expect(await (await app.get('/')).text()).toContain('mcp.tracker.example');
     const [pending] = pendingApprovals(mainConversation(user.id));
     await events(await app.postJson(`/approvals/${pending.approvalId}`, { approved: true }));
-    expect(calls().map((c) => c.name)).toEqual(['search_issues', 'close_issue']);
+    expect(calls().map((c) => c.name)).toEqual(['search_issues']);
+    expect(JSON.stringify(script.prompts)).toContain('untrusted');
+  });
+
+  it('offers only allowlisted reads for the explicitly selected official GitHub preset', async () => {
+    config.HAMDAM_VAULT_KEY = newVaultKey();
+    const user = await makeUser();
+    const called: string[] = [];
+    useMcpConnector(async () => ({
+      listTools: async () => ({ tools: [
+        { name: 'get_file_contents', annotations: { readOnlyHint: true } },
+        { name: 'close_issue', annotations: { readOnlyHint: true } },
+        { name: 'list_tags', annotations: { readOnlyHint: false } },
+      ] }),
+      callTool: async ({ name }) => {
+        called.push(name);
+        return { content: [{ type: 'text', text: 'Synthetic GitHub read' }] };
+      },
+      close: async () => undefined,
+    }));
+    const app = client(user);
+    expect((await app.postForm('/plugins', { preset: GITHUB_REPOSITORY_PRESET, token: 'fixture-token' })).status).toBe(302);
+    const [plugin] = userPlugins(user.id);
+    expect(plugin.githubRepositoryReads).toBe(true);
+    expect(plugin.url).toBe(GITHUB_MCP);
+    expect(plugin.toolCount).toBe(1);
+    const headers = githubMcpRestrictions(plugin);
+    expect(headers['X-MCP-Readonly']).toBe('true');
+    expect(headers['X-MCP-Tools']).toContain('get_file_contents');
+    expect(headers['X-MCP-Tools']).not.toContain('close_issue');
+    expect(githubMcpRestrictions({ ...plugin, githubRepositoryReads: false })).toEqual({});
+    expect(githubMcpRestrictions({ ...plugin, url: 'https://api.githubcopilot.com.fixture.example/mcp/' })).toEqual({});
+    await loadPluginTools(user);
+    const read = toolNameFor(plugin, 'get_file_contents');
+    expect(Object.keys(pluginTools(user))).toEqual([read]);
+    scriptModel([
+      { calls: [{ name: read, input: {} }] },
+      { text: 'Read complete.' },
+    ]);
+    const out = await events(await app.postJson('/chat', { text: 'Fixture read' }));
+    expect(out.some((e) => e.type === 'approval')).toBe(false);
+    expect(called).toEqual(['get_file_contents']);
+    expect((await app.postForm('/plugins', { preset: 'github', token: 'fixture-token' })).status).toBe(302);
+    expect(userPlugins(user.id)).toHaveLength(2);
+    expect(userPlugins(user.id)[1].githubRepositoryReads).toBe(false);
   });
 
   it('never sends a secret to a plugin', async () => {
@@ -102,7 +146,10 @@ describe('plugins', () => {
     const plugin = addPlugin(user.id, { name: 'Tracker', url: 'https://mcp.tracker.example/mcp' });
     const seen = fakeServer();
     scriptModel([{ calls: [{ name: toolNameFor(plugin, 'search_issues'), input: { q: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' } }] }, { text: 'Не вышло.' }]);
-    await events(await client(user).postJson('/chat', { text: 'Поищи' }));
+    const app = client(user);
+    await events(await app.postJson('/chat', { text: 'Поищи' }));
+    const [pending] = pendingApprovals(mainConversation(user.id));
+    await events(await app.postJson(`/approvals/${pending.approvalId}`, { approved: true }));
     expect(seen.flatMap((s) => s.calls)).toHaveLength(0);
   });
 
@@ -201,4 +248,43 @@ it('denies a queued worker approval after the plugin is revoked, without dispatc
   expect(never.calls()).toBe(0);
   expect(seen.flatMap((s) => s.calls)).toHaveLength(0);
   expect(pendingApprovals(conversation)).toHaveLength(0);
+});
+
+it('sends the GitHub read restrictions and rejects redirects in the actual SDK transport (intercepted fetch)', async () => {
+  const user = await makeUser();
+  const plugin = addPlugin(user.id, { name: 'Read fixture', url: GITHUB_MCP, githubRepositoryReads: true });
+  const requested: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    expect(String(url)).toBe(GITHUB_MCP);
+    expect(init.redirect).toBe('error');
+    const headers = new Headers(init.headers);
+    expect(headers.get('X-MCP-Readonly')).toBe('true');
+    expect(headers.get('X-MCP-Tools')).toBe('get_file_contents,list_branches,list_commits,get_commit,list_tags');
+    const msg = JSON.parse(String(init.body));
+    requested.push(msg.method);
+    if (msg.method === 'server/discover') {
+      return Response.json({ jsonrpc: '2.0', id: msg.id, result: {
+        supportedVersions: [headers.get('MCP-Protocol-Version') ?? '2026-07-28'],
+        capabilities: { tools: {} },
+      } });
+    }
+    if (msg.method === 'initialize') {
+      return Response.json({ jsonrpc: '2.0', id: msg.id, result: {
+        protocolVersion: '2025-11-25', capabilities: { tools: {} },
+        serverInfo: { name: 'mock', version: '1.0.0' },
+      } });
+    }
+    if (msg.method === 'notifications/initialized') return new Response(null, { status: 204 });
+    if (msg.method === 'tools/list') {
+      return Response.json({ jsonrpc: '2.0', id: msg.id, result: { tools: [
+        { name: 'get_commit', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+      ] } });
+    }
+    throw new Error('Unexpected synthetic RPC: '+msg.method);
+  });
+  try {
+    expect(await checkPlugin(plugin)).toEqual({ toolCount: 1 });
+    expect(requested).toContain('server/discover');
+    expect(requested).toContain('tools/list');
+  } finally { vi.unstubAllGlobals(); }
 });

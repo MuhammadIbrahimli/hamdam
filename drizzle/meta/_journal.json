@@ -43,6 +43,13 @@
       "when": 1797411483831,
       "tag": "0005_mcp_binding_version",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797413473829,
+      "tag": "0006_mcp_github_readonly",
+      "breakpoints": true
     }
   ]
 }

@@ -119,4 +119,4 @@ export const actionKinds = {
 export type ActionKind = keyof typeof actionKinds;
 
 /** Kinds that always wait for the owner's button, whatever the settings say. */
-export const alwaysAsk: readonly ActionKind[] = ['payment', 'account_security'];
+export const alwaysAsk: readonly ActionKind[] = ['payment', 'account_security', 'plugin_write'];
