@@ -176,8 +176,27 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   const img = document.getElementById('live');
   if (!img) return;
   const task = img.dataset.task;
-  const send = (body) =>
-    fetch(`/browser/${task}/input`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(refresh);
+  const status = document.getElementById('live-status');
+  let sending = false;
+  const send = async (body) => {
+    if (sending) return false;
+    sending = true;
+    try {
+      const response = await fetch(`/browser/${task}/input`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...body, control: img.dataset.control }),
+      });
+      status.textContent = response.ok ? '' : 'Не удалось передать ввод. Проверь, что управление у тебя, или обнови окно.';
+      refresh();
+      return response.ok;
+    } catch {
+      status.textContent = 'Нет соединения. Проверь результат перед повтором.';
+      return false;
+    } finally {
+      sending = false;
+    }
+  };
   const refresh = () => {
     img.src = `/browser/${task}/screen.jpg?t=${Date.now()}`;
   };
@@ -187,11 +206,11 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
     send({ x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height });
   });
   const form = document.getElementById('live-type');
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const field = form.elements.namedItem('text');
-    if (field.value) send({ text: field.value });
-    field.value = '';
+    const text = field.value;
+    if (text && await send({ text }) && field.value === text) field.value = '';
   });
   form.querySelectorAll('[data-key]').forEach((button) => button.addEventListener('click', () => send({ key: button.dataset.key })));
 })();

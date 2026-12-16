@@ -176,11 +176,13 @@ describe('a worker in the browser', () => {
     expect(task.question).toBe('Сайт показал капчу');
 
     const app = client(owner);
-    expect(await (await app.get('/browser/1')).text()).toContain('Готово, продолжай');
+    const live = await (await app.get('/browser/1')).text();
+    expect(live).toContain('Готово, продолжай');
+    const control = live.match(/data-control="([^"]+)"/)![1];
     expect((await app.get('/browser/1/screen.jpg')).headers.get('content-type')).toBe('image/jpeg');
-    await app.postJson('/browser/1/input', { x: 0.5, y: 0.5 });
-    await app.postJson('/browser/1/input', { key: 'Enter' });
-    expect((await app.postJson('/browser/1/input', { key: 'F12' })).status).toBe(400);
+    await app.postJson('/browser/1/input', { x: 0.5, y: 0.5, control });
+    await app.postJson('/browser/1/input', { key: 'Enter', control });
+    expect((await app.postJson('/browser/1/input', { key: 'F12', control })).status).toBe(400);
     expect(browser.tab(owner.id, 'task-1').log).toEqual(expect.arrayContaining(['mouse 500,250', 'press Enter']));
 
     const stranger = client(other);
@@ -188,7 +190,7 @@ describe('a worker in the browser', () => {
     expect((await stranger.get('/browser/1/screen.jpg')).status).toBe(404);
     expect((await stranger.postJson('/browser/1/input', { x: 0.1, y: 0.1 })).status).toBe(404);
 
-    await app.postForm('/browser/1/done', {});
+    await app.postForm('/browser/1/done', { control });
     expect(queuedFor(1)).toHaveLength(1);
   });
 });

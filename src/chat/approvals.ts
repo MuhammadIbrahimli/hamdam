@@ -28,7 +28,7 @@ export function approvalCards(user: User, onlyTaskId?: number, onlyChannelId?: n
     .flatMap((conversation) => {
       // A task's tools (the browser) know their own tab, so label its cards with them.
       const task = conversation.taskId ? tasks.get(conversation.taskId) : undefined;
-      if (task?.state === 'stopped' || task?.state === 'done') return [];
+      if (task?.browserOwnerToken || task?.state === 'stopped' || task?.state === 'done') return [];
       const entries = task ? { ...mainEntries, ...toolsFor(user, { role: 'worker', task }) } : mainEntries;
       return pendingApprovals(conversation.id).map((p) => {
         const kind = actionFor(entries[p.toolName], p.input);
@@ -68,7 +68,7 @@ export function routeDecision(user: User, approvalId: string, approved: boolean)
   const taskId = found.taskId;
   return db().transaction(() => {
     const task = findTask(user.id, taskId);
-    if (!task || task.state === 'stopped' || task.state === 'done') return { kind: 'not-pending' };
+    if (!task || task.browserOwnerToken || task.state === 'stopped' || task.state === 'done') return { kind: 'not-pending' };
     if (!findPendingApproval(user.id, approvalId)) return { kind: 'not-pending' };
     const active = db().select().from(schema.jobs).where(and(eq(schema.jobs.taskId, taskId), inArray(schema.jobs.status, ['queued', 'running']))).all();
     if (active.some((j) => j.input.kind === 'approval' && j.input.approvalId === approvalId)) return { kind: 'not-pending' };

@@ -112,6 +112,8 @@ export const tasks = sqliteTable(
     runsDay: text('runs_day'),
     state: text('state', { enum: taskStates }).notNull().default('working'),
     question: text('question'),
+    /** Persists the owner hold even if the temporary browser is lost on restart. */
+    browserOwnerToken: text('browser_owner_token'),
     steps: text('steps', { mode: 'json' }).$type<TaskStep[]>().notNull().default([]),
     ...timestamps,
   },

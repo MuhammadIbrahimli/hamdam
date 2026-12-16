@@ -52,3 +52,40 @@ it.runIf(!!config.HAMDAM_BROWSER_PATH)('keeps real Chromium cookies and localSto
     await Promise.all([first.close(), restarted.close()]);
   }
 }, 30_000);
+
+it.runIf(!!config.HAMDAM_BROWSER_PATH)('accepts owner input in real Chromium and lets the worker read it only after return', async () => {
+  const { useBrowser } = await import('../src/browser/index.ts');
+  const { BROWSER_MANUAL } = await import('../src/browser/control.ts');
+  const { toolsFor } = await import('../src/ai/agent.ts');
+  const { findTask, startTask } = await import('../src/tasks.ts');
+  const { client, makeUser } = await import('./helpers.ts');
+  const user = await makeUser();
+  const task = startTask(user, { title: 'Chromium handoff', brief: 'Local fixture' });
+  const app = client(user);
+  const driver = new PlaywrightDriver();
+  useBrowser(driver);
+  try {
+    const tab = await driver.tab(user.id, `task-${task.id}`);
+    const page = inner(tab);
+    await page.route(`${base}**`, (route) => route.fulfill({
+      status: 200, contentType: 'text/html',
+      body: '<title>Handoff</title><label>Fixture<input autofocus></label>',
+    }));
+    await tab.goto(base);
+    const path = `/browser/${task.id}`;
+    expect((await app.postForm(path + '/take', {})).status).toBe(302);
+    const lease = findTask(user.id, task.id)!.browserOwnerToken!;
+    const tools = toolsFor(user, { role: 'worker', task });
+    const options = { toolCallId: 'fixture', messages: [], context: undefined };
+    expect(await tools.browserRead.tool.execute!({}, options)).toBe(BROWSER_MANUAL);
+    expect((await app.postJson(path + '/input', { text: 'local only', control: lease })).status).toBe(200);
+    expect(await page.locator('input').inputValue()).toBe('local only');
+    expect((await app.postForm(path + '/done', { control: lease })).status).toBe(302);
+    expect(await tools.browserRead.tool.execute!({}, options)).toContain('Fixture');
+    expect((await app.postJson(path + '/input', { text: 'stale', control: lease })).status).toBe(409);
+    expect(await page.locator('input').inputValue()).toBe('local only');
+  } finally {
+    useBrowser(undefined);
+    await driver.close();
+  }
+}, 30_000);

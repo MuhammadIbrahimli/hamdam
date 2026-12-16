@@ -1,7 +1,8 @@
 import type { Hono } from 'hono';
-import { currentDriver, forgetSnapshot } from '../browser/index.ts';
+import { beginOwnerBrowser, BROWSER_BUSY, finishOwnerBrowser, lockBrowser } from '../browser/control.ts';
+import { currentDriver } from '../browser/index.ts';
 import { siteRights, type SiteRights } from '../db/schema.ts';
-import { findTask, messageTask } from '../tasks.ts';
+import { findTask } from '../tasks.ts';
 import { vaultReady } from '../vault/crypto.ts';
 import { deleteLogin, deleteSite, loginSummaries, normalizeDomain, saveLogin, saveSite, userSites } from '../vault/store.ts';
 import { validTotpSecret } from '../vault/totp.ts';
@@ -135,28 +136,42 @@ function VaultPage(props: { user: { id: number; name: string }; error?: string; 
   );
 }
 
-function LivePage(props: { user: { name: string }; taskId: number; title: string; open: boolean }) {
+function LivePage(props: { user: { name: string }; taskId: number; title: string; open: boolean; token: string | null }) {
   return (
     <Layout title="Окно браузера" user={props.user} active="browser" back={`/tasks/${props.taskId}`}>
       <p class="crumbs">
         <a href={`/tasks/${props.taskId}`}>{props.title}</a> · окно браузера
       </p>
-      {!props.open ? (
-        <p>Браузер этой задачи сейчас не открыт.</p>
-      ) : (
+      {props.token ? (
         <div>
-          <p class="muted">Нажимай прямо на картинку, текст вводи в поле ниже. Картинка обновляется каждую секунду.</p>
-          <img id="live" class="live" data-task={String(props.taskId)} src={`/browser/${props.taskId}/screen.jpg`} alt="Окно браузера" />
-          <form id="live-type" class="row">
-            <input name="text" placeholder="Текст или код" autocomplete="off" />
-            <button>Ввести</button>
-            <button type="button" data-key="Enter">Enter</button>
-            <button type="button" data-key="Tab">Tab</button>
-          </form>
+          {props.open ? (
+            <>
+              <p class="muted">Управление у тебя. Исполнитель ждёт. Нажимай на картинку или вводи текст ниже.</p>
+              <img id="live" class="live" data-task={String(props.taskId)} data-control={props.token} src={`/browser/${props.taskId}/screen.jpg`} alt="Окно браузера" />
+              <form id="live-type" class="row">
+                <input name="text" placeholder="Текст или код" autocomplete="off" />
+                <button>Ввести</button>
+                <button type="button" data-key="Enter">Enter</button>
+                <button type="button" data-key="Tab">Tab</button>
+              </form>
+              <p id="live-status" class="muted" role="status"></p>
+            </>
+          ) : (
+            <p>Прежняя вкладка недоступна. Проверь, выполнен ли твой шаг. Если продолжишь, исполнитель начнёт с новой вкладки.</p>
+          )}
           <form method="post" action={`/browser/${props.taskId}/done`}>
+            <input type="hidden" name="control" value={props.token} />
             <button class="primary">Готово, продолжай</button>
           </form>
+          <p class="muted">При возврате управления старые подтверждения этой задачи отменяются.</p>
         </div>
+      ) : props.open ? (
+        <form method="post" action={`/browser/${props.taskId}/take`}>
+          <p>Чтобы нажимать кнопки и вводить текст, сначала возьми управление.</p>
+          <button class="primary">Взять управление</button>
+        </form>
+      ) : (
+        <p>Браузер этой задачи сейчас не открыт.</p>
       )}
     </Layout>
   );
@@ -218,50 +233,68 @@ export function vaultModule(app: Hono<Env>): void {
     const user = c.get('user');
     const task = findTask(user.id, Number(c.req.param('taskId')));
     if (!task) return c.notFound();
-    return c.html(<LivePage user={user} taskId={task.id} title={task.title} open={task.state !== 'done' && task.state !== 'stopped' && !!liveTab(user.id, task.id)} />);
+    c.header('Cache-Control', 'no-store');
+    const active = task.state !== 'done' && task.state !== 'stopped';
+    return c.html(<LivePage user={user} taskId={task.id} title={task.title} open={active && !!liveTab(user.id, task.id)} token={active ? task.browserOwnerToken : null} />);
+  });
+
+  app.post('/browser/:taskId/take', (c) => {
+    const user = c.get('user');
+    const task = findTask(user.id, Number(c.req.param('taskId')));
+    if (!task || task.state === 'done' || task.state === 'stopped' || !liveTab(user.id, task.id)) return c.notFound();
+    const release = lockBrowser(user.id, task.id);
+    if (!release) return c.text(BROWSER_BUSY, 409);
+    try {
+      if (!beginOwnerBrowser(user.id, task.id, false)) return c.text('Исполнитель ещё работает или управление уже передано. Обнови окно.', 409);
+      return c.redirect(`/browser/${task.id}`);
+    } finally { release(); }
   });
 
   app.get('/browser/:taskId/screen.jpg', async (c) => {
     const user = c.get('user');
     const task = findTask(user.id, Number(c.req.param('taskId')));
     const tab = task && liveTab(user.id, task.id);
-    if (!tab || task.state === 'done' || task.state === 'stopped') return c.notFound();
+    if (!tab || task.state === 'done' || task.state === 'stopped' || !task.browserOwnerToken) return c.notFound();
     const image = await tab.screenshot();
     return c.body(new Uint8Array(image), 200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' });
   });
 
   app.post('/browser/:taskId/input', async (c) => {
     const user = c.get('user');
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown> | null;
     const task = findTask(user.id, Number(c.req.param('taskId')));
     const tab = task && liveTab(user.id, task.id);
     if (!tab || task.state === 'done' || task.state === 'stopped') return c.notFound();
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const current = findTask(user.id, task.id);
-    if (!current || current.state === 'stopped' || current.state === 'done' || liveTab(user.id, task.id) !== tab) return c.notFound();
-    if (typeof body.x === 'number' && typeof body.y === 'number') {
-      const { width, height } = tab.viewport();
-      if (body.x < 0 || body.y < 0 || body.x > 1 || body.y > 1) return c.json({ ok: false }, 400);
-      forgetSnapshot(user.id, `task-${task.id}`);
-      await tab.mouseClick(body.x * width, body.y * height);
-    } else if (typeof body.text === 'string' && body.text.length <= 2000) {
-      forgetSnapshot(user.id, `task-${task.id}`);
-      await tab.keyboardType(body.text);
-    } else if (typeof body.key === 'string' && KEYS.has(body.key)) {
-      forgetSnapshot(user.id, `task-${task.id}`);
-      await tab.press(body.key);
-    } else {
-      return c.json({ ok: false }, 400);
-    }
-    return c.json({ ok: true });
+    if (!task.browserOwnerToken || body?.control !== task.browserOwnerToken) return c.json({ ok: false }, 409);
+    const release = lockBrowser(user.id, task.id);
+    if (!release) return c.json({ ok: false }, 409);
+    try {
+      if (typeof body.x === 'number' && typeof body.y === 'number') {
+        const { width, height } = tab.viewport();
+        if (body.x < 0 || body.y < 0 || body.x > 1 || body.y > 1) return c.json({ ok: false }, 400);
+        await tab.mouseClick(body.x * width, body.y * height);
+      } else if (typeof body.text === 'string' && body.text.length <= 2000) {
+        await tab.keyboardType(body.text);
+      } else if (typeof body.key === 'string' && KEYS.has(body.key)) {
+        await tab.press(body.key);
+      } else {
+        return c.json({ ok: false }, 400);
+      }
+      return c.json({ ok: true });
+    } finally { release(); }
   });
 
   app.post('/browser/:taskId/done', async (c) => {
     const user = c.get('user');
+    const form = await c.req.parseBody();
     const task = findTask(user.id, Number(c.req.param('taskId')));
-    if (!task || task.state === 'done' || task.state === 'stopped' || !liveTab(user.id, task.id)) return c.notFound();
-    forgetSnapshot(user.id, `task-${task.id}`);
-    messageTask(user, task, 'Владелец закончил свой шаг в окне браузера. Прочитай страницу заново и продолжай.', 'owner');
-    return c.redirect(`/tasks/${task.id}`);
+    if (!task || task.state === 'done' || task.state === 'stopped') return c.notFound();
+    const release = lockBrowser(user.id, task.id);
+    if (!release) return c.text(BROWSER_BUSY, 409);
+    try {
+      if (typeof form.control !== 'string' || !finishOwnerBrowser(user, task.id, form.control)) return c.text('Управление уже вернули или операция ещё идёт. Обнови окно.', 409);
+      return c.redirect(`/tasks/${task.id}`);
+    } finally { release(); }
   });
 }
 
