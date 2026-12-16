@@ -9,7 +9,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends tini python3 ma
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY . .
+COPY tsconfig.json ./
+COPY src ./src
+COPY public ./public
+COPY drizzle ./drizzle
+COPY evals ./evals
 
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DATA_DIR=/data PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN mkdir -p /data && chown pwuser:pwuser /data

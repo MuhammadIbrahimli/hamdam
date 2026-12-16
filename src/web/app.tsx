@@ -1,5 +1,5 @@
 import { serveStatic } from '@hono/node-server/serve-static';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { csrf } from 'hono/csrf';
@@ -70,6 +70,17 @@ export function createApp(): Hono<Env> {
   // Forms may come from this server's own address or its public one (the Mini App).
   const trusted = [config.APP_URL, config.HAMDAM_PUBLIC_URL].filter(Boolean).map((url) => new URL(url!).origin);
   app.use(csrf({ origin: (origin, c) => origin === new URL(c.req.url).origin || trusted.includes(origin) }));
+  // Unauthenticated transport/storage readiness probe. Only disclose a bit,
+  // never accounts, model setup or database errors; don't call any provider.
+  app.get('/healthz', (c) => {
+    c.header('Cache-Control', 'no-store');
+    try {
+      db().get(sql`select 1 from tasks limit 1`);
+      return c.json({ ok: true }, 200);
+    } catch {
+      return c.json({ ok: false }, 503);
+    }
+  });
   app.use('/*', serveStatic({ root: './public' }));
 
   // The Mini App's door: Telegram's signed data stands in for the password,
