@@ -49,7 +49,7 @@ export async function runJob(job: Job): Promise<void> {
   const run = beginWorkerRun(task.id, config.HAMDAM_WORKER_TIMEOUT_MS, () => {
     try {
       const current = findTask(user.id, task.id);
-      if (current && (current.state === 'working' || current.state === 'needs_you')) {
+      if (current && !current.browserOwnerToken && (current.state === 'working' || current.state === 'needs_you')) {
         setTaskState(current, 'stopped', timeoutMessage);
       }
     } catch (error) {
@@ -83,6 +83,7 @@ export async function runJob(job: Job): Promise<void> {
     }
 
     const after = findTask(user.id, task.id)!;
+    if (after.browserOwnerToken) return finish(job, failure);
     if (done?.approvals) {
       setTaskState(after, 'needs_you', 'Ждёт твою кнопку подтверждения.');
       await notify(user, { title: after.title, body: 'Нужна твоя кнопка, чтобы продолжить.', url: `/tasks/${after.id}` });

@@ -70,7 +70,7 @@ export function messageTask(user: User, task: Task, text: string, from: 'owner' 
 
 export function setTaskState(task: Task, state: TaskState, question: string | null): void {
   db().transaction(() => {
-    db().update(schema.tasks).set({ state, question }).where(eq(schema.tasks.id, task.id)).run();
+    db().update(schema.tasks).set({ state, question, ...(state === 'done' || state === 'stopped' ? { browserOwnerToken: null } : {}) }).where(eq(schema.tasks.id, task.id)).run();
     if (state === 'done' || state === 'stopped') closeTaskQueue(task);
   }, { behavior: 'immediate' });
   if (state === 'done' || state === 'stopped') void disposeTaskBrowser(task.userId, task.id).catch(() => {});
@@ -98,6 +98,7 @@ export async function postReport(
       .set({
         report: report.text,
         state: report.state,
+        ...(report.state === 'done' || report.state === 'stopped' ? { browserOwnerToken: null } : {}),
         question: report.state === 'needs_you' ? (report.question ?? report.text.slice(0, 200)) : null,
       })
       .where(eq(schema.tasks.id, task.id))

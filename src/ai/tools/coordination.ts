@@ -89,6 +89,7 @@ export function coordinationTools(user: User, context: AgentContext): Record<str
         execute: async ({ text, state, question }) => {
           const task = findAgentTask(user, context);
           if (!task) return TASK_NOT_FOUND;
+          if (task.browserOwnerToken) return 'Управление браузером у владельца. Закончи ход, не закрывая задачу.';
           await postReport(user, task, { text, state, question });
           return 'Отчёт отправлен владельцу. Закончи ход.';
         },

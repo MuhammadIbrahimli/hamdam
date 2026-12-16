@@ -12,7 +12,7 @@ export type Db = BetterSQLite3Database<typeof schema>;
 const migrationsFolder = join(dirname(fileURLToPath(import.meta.url)), '../../drizzle');
 
 /** Opens a database file (or ':memory:') and brings its tables up to date. */
-export function openDb(file: string): Db {
+export function openDb(file: string) {
   if (file !== ':memory:') {
     mkdirSync(dirname(file), { recursive: true });
   }

@@ -23,7 +23,7 @@ export function runDueRoutines(now = new Date()): number {
       if (!next || next > now) return false;
       const task = tx.select().from(schema.tasks)
         .where(and(eq(schema.tasks.id, routine.taskId), eq(schema.tasks.userId, routine.userId))).get();
-      if (!task || task.state !== 'working') return false;
+      if (!task || task.browserOwnerToken || task.state !== 'working') return false;
       const conversation = tx.select({ id: schema.conversations.id }).from(schema.conversations)
         .where(and(eq(schema.conversations.userId, task.userId), eq(schema.conversations.taskId, task.id))).get();
       if (conversation && pendingApprovals(conversation.id).length) return false;

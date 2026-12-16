@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte, notExists } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lte, notExists } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { declinePendingApprovals, markUncertainApproval } from '../chat/store.ts';
 import { db, schema } from '../db/index.ts';
@@ -19,6 +19,8 @@ export function dueJobs(now = new Date(), limit = 10): Job[] {
       .all()
       .map((j) => j.taskId),
   );
+  const held = new Set(db().select({ id: schema.tasks.id }).from(schema.tasks)
+    .where(isNotNull(schema.tasks.browserOwnerToken)).all().map((task) => task.id));
   const seen = new Set<number>();
   return db()
     .select()
@@ -27,7 +29,7 @@ export function dueJobs(now = new Date(), limit = 10): Job[] {
     .orderBy(asc(schema.jobs.runAfter), asc(schema.jobs.id))
     .all()
     .filter((job) => {
-      if (running.has(job.taskId) || seen.has(job.taskId)) return false;
+      if (held.has(job.taskId) || running.has(job.taskId) || seen.has(job.taskId)) return false;
       seen.add(job.taskId);
       return true;
     })
@@ -69,7 +71,7 @@ export function recoverInterruptedJobs(): number {
         if (job.input.kind === 'approval') markUncertainApproval(conversation.id, job.input.approvalId, INTERRUPTED);
         declinePendingApprovals(conversation.id, INTERRUPTED);
       }
-      tx.update(schema.tasks).set({ state: 'stopped', question: INTERRUPTED })
+      tx.update(schema.tasks).set({ state: 'stopped', question: INTERRUPTED, browserOwnerToken: null })
         .where(and(eq(schema.tasks.id, job.taskId), eq(schema.tasks.userId, job.userId),
           inArray(schema.tasks.state, ['working', 'needs_you']))).run();
       tx.update(schema.jobs).set({ status: 'failed', error: 'cancelled after interruption' })
