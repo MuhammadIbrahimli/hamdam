@@ -9,17 +9,27 @@ export type Spend = {
   inputTokens: number;
   cachedInputTokens: number;
   outputTokens: number;
+  cacheWriteTokens: number;
+  requests: number;
+  measuredInputTokens: number;
+  measuredCacheRead: number;
   /** Models with no price in prices.ts: their tokens are counted, their cost is not. */
   unpriced: string[];
 };
 
 function sum(rows: (typeof schema.usage.$inferSelect)[]): Spend {
-  const spend: Spend = { dollars: 0, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, unpriced: [] };
+  const spend: Spend = { dollars: 0, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, requests: 0, measuredInputTokens: 0, measuredCacheRead: 0, unpriced: [] };
   for (const row of rows) {
     spend.inputTokens += row.inputTokens;
     spend.cachedInputTokens += row.cachedInputTokens;
     spend.outputTokens += row.outputTokens;
-    const cost = costOf(row.model, row);
+    spend.cacheWriteTokens += row.cacheWriteTokens;
+    if (row.transport) {
+      spend.requests++;
+      spend.measuredInputTokens += row.inputTokens;
+      spend.measuredCacheRead += row.cachedInputTokens;
+    }
+    const cost = row.costMicros === null ? costOf(row.model, row) : row.costMicros / 1_000_000;
     if (cost === null) {
       if (!spend.unpriced.includes(row.model)) spend.unpriced.push(row.model);
     } else spend.dollars += cost;

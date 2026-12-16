@@ -4,6 +4,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 import { config } from '../config.ts';
+import { haikuFetch } from './haikuTransport.ts';
 
 /** Main does the thinking; fast takes simple, frequent steps. */
 export type ModelRole = 'main' | 'fast';
@@ -71,12 +72,15 @@ function need(key: string | undefined, name: string): string {
 }
 
 /** Builds the model for a spec. Swapping providers is a change in .env only. */
-export function modelFor({ provider, id }: ModelSpec): LanguageModel {
+export function modelFor({ provider, id }: ModelSpec, owner?: { id: number; taskId?: number }): LanguageModel {
   switch (provider) {
     case 'openai':
       return createOpenAI({ apiKey: need(config.OPENAI_API_KEY, 'OPENAI_API_KEY') })(id);
     case 'anthropic':
-      return createAnthropic({ apiKey: need(config.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY') })(id);
+      if (id === BACKGROUND_MODEL_ID && !owner) throw new Error('Haiku требует владельца для дневного лимита.');
+      return createAnthropic({ apiKey: need(config.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY'),
+        ...(id === BACKGROUND_MODEL_ID && owner ? { fetch: haikuFetch(owner) } : {}),
+      })(id);
     case 'deepseek':
       return createDeepSeek({ apiKey: need(config.DEEPSEEK_API_KEY, 'DEEPSEEK_API_KEY'), baseURL: config.DEEPSEEK_BASE_URL })(id);
     case 'custom':
@@ -86,9 +90,9 @@ export function modelFor({ provider, id }: ModelSpec): LanguageModel {
   }
 }
 
-export function model(role: ModelRole = 'main', user?: ModelChoice): LanguageModel {
+export function model(role: ModelRole = 'main', user?: ModelChoice & { id?: number }, taskId?: number): LanguageModel {
   if (override) return override(role);
-  return modelFor(modelSpec(role, user));
+  return modelFor(modelSpec(role, user), user?.id === undefined ? undefined : { id: user.id, taskId });
 }
 
 /** A rough token count (about four characters a token), enough to pick a model. */

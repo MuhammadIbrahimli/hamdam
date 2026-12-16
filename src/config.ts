@@ -33,6 +33,7 @@ const schema = z.object({
   /** Wall-clock limit on launching further work in one background run. */
   HAMDAM_WORKER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(300_000),
   /** Which model the task workers use: the main one or the cheap fast one. */
+  HAMDAM_BATCH_MORNING_BRIEF: z.enum(['0', '1']).default('0'),
   HAMDAM_WORKER_MODEL: z.enum(['main', 'fast']).default('main'),
   /** Above this many prompt tokens a fast-model turn moves to the main model. */
   HAMDAM_FAST_MAX_TOKENS: z.coerce.number().default(100_000),
@@ -48,7 +49,7 @@ const schema = z.object({
    * custom (any OpenAI-compatible API at AI_BASE_URL). Main does the thinking:
    * the chat, task workers, the morning brief. Fast takes the simple steps.
    */
-  AI_MODEL_MAIN: z.string().default('openai:gpt-6.2-sol'),
+  AI_MODEL_MAIN: z.string().default('anthropic:claude-haiku-5-5'),
   AI_MODEL_FAST: z.string().default('anthropic:claude-haiku-5-5'),
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),

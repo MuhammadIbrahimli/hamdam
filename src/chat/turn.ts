@@ -1,8 +1,9 @@
 import type { ModelMessage } from 'ai';
 import { config } from '../config.ts';
+import { BackgroundBudgetError, warnHaikuBudget } from '../scheduler/haikuBrief.ts';
 import { buildAgent, type AgentRole } from '../ai/agent.ts';
 import { backgroundHistory } from '../ai/backgroundContext.ts';
-import { estimateTokens, roleForPrompt, type ModelRole } from '../ai/model.ts';
+import { BACKGROUND_MODEL_ID, estimateTokens, modelSpec, roleForPrompt, type ModelRole } from '../ai/model.ts';
 import { db, schema } from '../db/index.ts';
 import type { Task, Channel, User } from '../db/schema.ts';
 import { isRevokedPluginTool, loadPluginTools, MCP_REVOKED, pluginTools } from '../plugins/mcp.ts';
@@ -104,8 +105,11 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     const packed = background ? backgroundHistory(history) : { messages: history, omitted: 0 };
     const messages = packed.messages;
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
+    const chosen = modelSpec(wanted, user);
+    const stayOnHaiku = chosen.provider === 'anthropic' && chosen.id === BACKGROUND_MODEL_ID;
     const agent = buildAgent(user, { role, task: options.task, channel: options.channel, historyBeforeMessageId: userRow }, {
-      model: background ? wanted : roleForPrompt(wanted, estimateTokens(messages)), strict,
+      query: input.kind === 'text' && !input.hidden ? input.text : undefined,
+      model: background || stayOnHaiku ? wanted : roleForPrompt(wanted, estimateTokens(messages)), strict,
       signal: role === 'worker' ? options.signal : undefined, background, historyOmitted: packed.omitted > 0,
     });
     if (proposedDecision) {
@@ -155,6 +159,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
             recordUsage(user.id, options.task?.id, part.response.modelId, part.usage);
             break;
           case 'error':
+            if (background && (part as any).error instanceof BackgroundBudgetError) await warnHaikuBudget(user);
             yield { type: 'error', message: errorMessage((part as any).error) };
             break;
         }
@@ -175,6 +180,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       const last = saved.map((m, i) => ({ m, id: ids[i] })).filter(({ m }) => m.role === 'assistant').at(-1);
       if (last && suggestions.length) setSuggestions(last.id, suggestions);
     } catch (error) {
+      if (background && error instanceof BackgroundBudgetError) await warnHaikuBudget(user);
       if (approvalRow) replaceContent(approvalRow.id, approvalRow.content);
       text = splitSuggestions(raw).text;
       suggestions = [];
@@ -227,6 +233,8 @@ function dropDuplicateResults(list: ModelMessage[], saved: any[] | undefined): M
 }
 
 function recordUsage(userId: number, taskId: number | undefined, model: string, total: any): void {
+  // Direct Haiku is metered from the provider wire, once per paid request.
+  if (model === 'claude-haiku-5-5') return;
   db()
     .insert(schema.usage)
     .values({

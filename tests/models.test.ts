@@ -127,11 +127,12 @@ describe('guarded Haiku background routing', () => {
     const user = await makeUser();
     db().update(schema.users).set({ dailyLimitUsd: 3 }).where(eq(schema.users.id, user.id)).run();
     const chosen = { ...user, modelMain: 'openai:gpt-6.2-sol', modelFast: 'anthropic:claude-haiku-5-5' };
-    const task = startTask(user, { title: 'Fixture', brief: 'Synthetic' });
+    const task = startTask(user, { title: 'Fixture', brief: 'Synthetic '.repeat(200) });
     const previousKey = config.ANTHROPIC_API_KEY;
     config.ANTHROPIC_API_KEY = 'fixture-not-a-real-key';
     const requests: any[] = [];
-    vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+    vi.stubGlobal('fetch', async (url: unknown, init: RequestInit) => {
+      if (String(url).endsWith('/count_tokens')) return Response.json({ input_tokens: 1000 });
       requests.push(JSON.parse(String(init.body)));
       return new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'fixture stops here' } }),
         { status: 400, headers: { 'Content-Type': 'application/json' } });
@@ -150,7 +151,8 @@ describe('guarded Haiku background routing', () => {
         });
         expect(requests[i].system[0]).toMatchObject({ cache_control: { type: 'ephemeral' } });
         expect(requests[i].system[0].text).not.toContain('Сейчас ');
-        expect(requests[i].system[1].text).toMatch(/^Сейчас /);
+        expect(requests[i].system[0].text).not.toContain(user.name);
+        expect(requests[i].system[1].text).toContain(user.name);
       }
     } finally {
       config.ANTHROPIC_API_KEY = previousKey;

@@ -241,6 +241,8 @@ export const usage = sqliteTable(
     inputTokens: integer('input_tokens').notNull().default(0),
     cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
     cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+    costMicros: integer('cost_micros'),
+    transport: text('transport', { enum: ['direct', 'batch'] }),
     meteredRequest: integer('metered_request', { mode: 'boolean' }).notNull().default(false),
     outputTokens: integer('output_tokens').notNull().default(0),
     ...timestamps,
@@ -434,3 +436,14 @@ export const taskArtifacts = sqliteTable(
   },
   (t) => [uniqueIndex('task_artifacts_name_idx').on(t.taskId, t.name)],
 );
+
+
+export const haikuBriefs = sqliteTable('haiku_briefs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  slot: text('slot').notNull(),
+  state: text('state', { enum: ['submitting', 'submitted', 'complete', 'failed', 'unknown'] }).notNull(),
+  holdId: integer('hold_id').notNull(),
+  providerId: text('provider_id'),
+  ...timestamps,
+}, (t) => [uniqueIndex('haiku_brief_owner_slot_unq').on(t.userId, t.slot)]);

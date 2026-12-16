@@ -7,6 +7,7 @@ import { runTurn, TurnDeferred } from '../chat/turn.ts';
 import { notify } from '../notify.ts';
 import { overDailyLimit } from '../usage.ts';
 import { inQuietHours, ownerClock } from './time.ts';
+import { warnHaikuBudget } from './haikuBrief.ts';
 
 export const CHECK_IN_PREFIX = '[Плановая проверка]';
 export const NOTHING = 'NOTHING';
@@ -24,7 +25,10 @@ const prompts: Record<CheckInKind, string> = {
  */
 export async function runCheckIn(user: User, kind: CheckInKind, slot: string, now = new Date()) {
   if (kind === 'check_in' && inQuietHours(now)) return { skipped: 'quiet' as const };
-  if (overDailyLimit(user, now)) return { skipped: 'limit' as const };
+  if (overDailyLimit(user, now)) {
+    if ((user.dailyLimitUsd ?? 0) > 0) await warnHaikuBudget(user, now);
+    return { skipped: 'limit' as const };
+  }
 
   const claimed = db()
     .insert(schema.schedulerRuns)

@@ -42,16 +42,20 @@ function UsagePage(props: { user: User; saved?: boolean; error?: string }) {
           30 дней <strong>{dollars(month.dollars)}</strong>
         </span>
       </div>
+      {week.requests > 0 ? <p class="muted">
+        Haiku за 7 дней: {week.requests} запросов, в среднем {tokens(Math.round(week.measuredInputTokens / week.requests))} входных токенов;
+        из кэша {week.measuredInputTokens ? (100 * week.measuredCacheRead / week.measuredInputTokens).toFixed(1) : '0'}%.
+      </p> : <p class="muted">Ещё нет измеренных запросов Haiku; доля кэша неизвестна.</p>}
       <Unpriced spend={month} />
       <p class="muted">Считаю по ценам из src/ai/prices.ts; точная сумма в кабинете провайдера.</p>
 
       <h2>Дневной лимит</h2>
       <form method="post" action="/usage/limit" class="card">
         <label>
-          Сколько фоновая работа может потратить за день, $
-          <input name="limit" inputmode="decimal" placeholder="фон выключен" value={user.dailyLimitUsd ?? ''} />
+          Дневной бюджет прямого Haiku 5.5 (чат и фон), $
+          <input name="limit" inputmode="decimal" placeholder="платный Haiku выключен" value={user.dailyLimitUsd ?? ''} />
         </label>
-        <p class="muted">Без заданного лимита или при $0 платные фоновые запросы не запускаются. Ограничение до запроса работает для прямого Claude Haiku 5.5. На один запрос нужен доступный резерв до $0.631; после ответа неиспользованная часть освобождается. Если провайдер не вернул расход, резерв сохраняется. Чат с тобой в этот лимит не входит.</p>
+        <p class="muted">Пусто или $0: платные запросы Haiku не отправляются. Перед запросом временно резервируется до $0.631 по максимально дорогому тарифу; это не цена запроса. Неизрасходованная часть освобождается после подтверждённого ответа. Без подтверждения резерв остаётся. Другие модели и сервисы этот лимит не покрывает.</p>
         <button class="primary">Сохранить</button>
       </form>
 
@@ -62,7 +66,7 @@ function UsagePage(props: { user: User; saved?: boolean; error?: string }) {
           <strong>{m.model}</strong>
           <span>{m.unpriced.length ? 'цены нет' : dollars(m.dollars)}</span>
           <span class="muted">
-            вход {tokens(m.inputTokens)} (из кэша {tokens(m.cachedInputTokens)}), выход {tokens(m.outputTokens)}
+            вход {tokens(m.inputTokens)} (из кэша {tokens(m.cachedInputTokens)}, запись в кэш {tokens(m.cacheWriteTokens)}), выход {tokens(m.outputTokens)}
           </span>
         </div>
       ))}

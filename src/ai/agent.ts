@@ -1,9 +1,8 @@
 import { stepCountIs, ToolLoopAgent, type SystemModelMessage, type Tool } from 'ai';
 import { config } from '../config.ts';
 import type { User } from '../db/schema.ts';
-import { coordinatorInstructions, workerInstructions } from './instructions.ts';
+import { coordinatorInstructions, workerInstructions, haikuInstructions } from './instructions.ts';
 import { BACKGROUND_MODEL_ID, backgroundModelRole, model, modelSpec, type ModelRole } from './model.ts';
-import { guardBackgroundModel } from './backgroundBudget.ts';
 import { findSecrets, leakRefusal } from './leaks.ts';
 import { requiresApproval } from './policy.ts';
 import { waivedByRule } from '../rules.ts';
@@ -78,6 +77,7 @@ function systemMessage(text: string, provider: string): SystemModelMessage {
 
 export type BuildOptions = {
   model?: ModelRole;
+  query?: string;
   background?: boolean;
   historyOmitted?: boolean;
   signal?: AbortSignal;
@@ -86,9 +86,21 @@ export type BuildOptions = {
 };
 
 export function buildAgent(user: User, context: AgentContext = { role: 'coordinator' }, options: BuildOptions = {}) {
+  const worker = context.role === 'worker' ? context.task : undefined;
+  const wanted = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
+  const background = Boolean(worker) || options.background === true;
+  const role = background ? backgroundModelRole(wanted, user) : wanted;
+  const spec = modelSpec(role, user);
+  const directHaiku = spec.provider === 'anthropic' && spec.id === BACKGROUND_MODEL_ID;
   const entries = toolsFor(user, context);
+  const q = options.query?.trim() ?? '';
+  // Only high-confidence, single-intent recall narrows the tool set. Approval
+  // responses have no query and keep their complete tool registry.
+  const recallOnly = directHaiku && !worker && !background && q.length < 250 && /^(?:напомни|что (?:я|мы) (?:решил[и]?|сохранил[и]?)|найди (?:старую|заметку)|что я писал|remind me what|what did we decide)/i.test(q) &&
+    !/(письм|email|почт|календар|calendar|отправ|публик|созда|проверь|сделай|удали|измени|позвони|запусти|найди в интернете|сайт)/i.test(q);
+  const chosen = Object.entries(entries).filter(([name]) => !recallOnly || ['searchSavedNotes', 'searchChatHistory'].includes(name));
   const tools: Record<string, Tool<any, any>> = Object.fromEntries(
-    Object.entries(entries).map(([name, entry]) => {
+    chosen.map(([name, entry]) => {
       const execute = entry.tool.execute;
       if (!execute || !options.signal) return [name, entry.tool];
       return [name, {
@@ -100,33 +112,22 @@ export function buildAgent(user: User, context: AgentContext = { role: 'coordina
       }];
     }),
   );
-  const worker = context.role === 'worker' && context.task;
-  const wanted = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
-  const background = Boolean(worker) || options.background === true;
-  const role = background ? backgroundModelRole(wanted, user) : wanted;
-  const spec = modelSpec(role, user);
-  const instructions = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user, new Date(), context.channel);
   const historyNote = options.historyOmitted
-    ? '\nСтарая часть переписки не передана в этот запуск. Опирайся на бриф, записанные шаги, последний отчёт и доступные сообщения. Не считай отсутствующие решения принятыми. Если существенных данных не хватает, запроси их; не угадывай.'
+    ? '\nСтарая часть переписки не передана. Опирайся на бриф, шаги, отчёт и доступные сообщения; не угадывай.'
     : '';
-  const haikuBackground = background && spec.provider === 'anthropic' && spec.id === BACKGROUND_MODEL_ID;
-  // The instructions always put the owner clock on the final line.
-  // Cache the substantive prefix, not the clock or compaction status.
-  const clockIndex = instructions.lastIndexOf('\nСейчас ');
-  const system = haikuBackground && clockIndex >= 0
-    ? [systemMessage(instructions.slice(0, clockIndex), spec.provider),
-      { role: 'system' as const, content: instructions.slice(clockIndex + 1) + historyNote }]
-    : systemMessage(instructions + historyNote, spec.provider);
-
-  const lm = model(role, user);
+  const [stable, changing] = directHaiku ? haikuInstructions(user, worker, context.channel, q || worker?.brief || '') : ['', ''];
+  const system = directHaiku
+    ? [systemMessage(stable, spec.provider), { role: 'system' as const, content: changing + historyNote }]
+    : systemMessage((worker ? workerInstructions(user, worker) : coordinatorInstructions(user, new Date(), context.channel)) + historyNote, spec.provider);
+  const lm = model(role, user, context.task?.id);
   return new ToolLoopAgent({
-    model: background && spec.provider !== 'test' ? guardBackgroundModel(lm, spec, user.id) : lm,
-    ...(background ? { maxRetries: 0 } : {}),
+    model: lm,
+    ...(background || directHaiku ? { maxRetries: 0 } : {}),
     // Keep the level constant within a run, so varying effort does not
     // invalidate the same run's conversation cache from step to step.
-    ...(haikuBackground ? { providerOptions: { anthropic: {
+    ...(directHaiku ? { providerOptions: { anthropic: {
       thinking: { type: 'adaptive' },
-      effort: worker ? 'medium' : 'low',
+      effort: worker && (worker.brief?.length ?? 0) > 1_600 ? 'medium' : 'low',
     } } } : {}),
     instructions: system,
     tools,
