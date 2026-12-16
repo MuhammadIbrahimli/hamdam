@@ -1,12 +1,15 @@
 import { tool } from 'ai';
 import { z } from 'zod';
+import { findChannel } from '../../channels.ts';
+import { verifiedOwnerMessage } from '../../memory.ts';
+import { findTask } from '../../tasks.ts';
+import { findSecrets } from '../leaks.ts';
 import { searchChatHistory } from '../../chat/search.ts';
 import { db, schema } from '../../db/index.ts';
 import { memoryKinds, type User } from '../../db/schema.ts';
 import type { AgentContext, HamdamTool } from './types.ts';
 
 export function memoryTools(user: User, context: AgentContext): Record<string, HamdamTool> {
-  const channelId = context.channel?.id ?? context.task?.channelId ?? null;
   return {
     ...(context.role === 'coordinator' ? {
       searchChatHistory: {
@@ -23,16 +26,31 @@ export function memoryTools(user: User, context: AgentContext): Record<string, H
     remember: {
       tool: tool({
         description:
-          'Сохраняет короткий факт о владельце или его делах. stated: владелец сказал сам. inferred: твоя догадка по увиденному.' +
-          (channelId ? ' В канале факт запоминается для этого канала; everywhere: true, если он нужен везде.' : ''),
+          'Сохраняет заметку только в исходном чате. stated допустим только для полного дословного текста текущего сообщения владельца (без вложений). Пересказ или вывод записывай как inferred. Для всех чатов заметку может открыть только владелец на странице «Память».',
         inputSchema: z.object({
-          body: z.string().min(1).max(500),
+          body: z.string().trim().min(1).max(500),
           kind: z.enum(memoryKinds),
           everywhere: z.boolean().optional(),
         }),
         execute: async ({ body, kind, everywhere }) => {
-          db().insert(schema.memories).values({ userId: user.id, body, kind, channelId: everywhere ? null : channelId }).run();
-          return 'Запомнил.';
+          if (everywhere) return 'Я не могу сделать заметку общей. Сохрани её в этом чате; управлять видимостью может владелец в «Памяти».';
+          let channelId: number | null;
+          if (context.role === 'worker') {
+            const task = context.task && findTask(user.id, context.task.id);
+            if (!task || task.state === 'done' || task.state === 'stopped') return 'Нет доступной задачи для заметки.';
+            channelId = task.channelId;
+          } else {
+            const channel = context.channel && findChannel(user.id, context.channel.id);
+            if (context.channel && !channel) return 'Нет доступного канала для заметки.';
+            channelId = channel?.id ?? null;
+          }
+          if (findSecrets(user.id, body).length) return 'Похоже, здесь секрет. Я не сохраняю его в память.';
+          const sourceMessageId = kind === 'stated' && context.role === 'coordinator' && context.historyBeforeMessageId
+            ? verifiedOwnerMessage(user.id, channelId, context.historyBeforeMessageId, body)
+            : undefined;
+          if (kind === 'stated' && !sourceMessageId) return 'Это не полный дословный текст текущего сообщения владельца. Если это твой вывод, выбери inferred.';
+          db().insert(schema.memories).values({ userId: user.id, body, kind, channelId, sourceMessageId }).run();
+          return 'Запомнил только для этого чата.';
         },
       }),
     },

@@ -18,6 +18,7 @@ import {
 } from '../chat/store.ts';
 import { approvalCards, routeDecision } from '../chat/approvals.ts';
 import { runTurn, TurnError, type TurnInput, type TurnOptions } from '../chat/turn.ts';
+import { reviewMemory } from '../memory.ts';
 import { actionKinds, config } from '../config.ts';
 import { db, schema } from '../db/index.ts';
 import { taskStates, type User } from '../db/schema.ts';
@@ -264,6 +265,16 @@ export function createApp(): Hono<Env> {
       .orderBy(desc(schema.memories.id))
       .all();
     return c.html(<MemoryPage user={user} memories={memories} />);
+  });
+
+  app.post('/memory/:id/review', async (c) => {
+    const user = c.get('user');
+    const action = (await c.req.parseBody()).action;
+    if (action !== 'confirm' && action !== 'share' && action !== 'unshare') return c.text('Неизвестное действие.', 400);
+    const result = reviewMemory(user.id, Number(c.req.param('id')), action);
+    if (result === 'missing') return c.notFound();
+    if (result === 'blocked') return c.text('Сначала проверь заметку. Секреты нельзя подтверждать или делать общими.', 409);
+    return c.redirect('/memory');
   });
 
   app.post('/memory/:id/delete', (c) => {
