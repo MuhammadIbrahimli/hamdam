@@ -19,6 +19,6 @@ export type HamdamTool = {
 };
 
 /** Who is running: the main chat's coordinator, or the worker of one task. */
-export type AgentContext = { role: 'coordinator' | 'worker'; task?: Task; channel?: Channel };
+export type AgentContext = { role: 'coordinator' | 'worker'; task?: Task; channel?: Channel; historyBeforeMessageId?: number };
 
 export type ToolFactory = (user: User, context: AgentContext) => Record<string, HamdamTool>;

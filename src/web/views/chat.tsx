@@ -101,7 +101,7 @@ export function ChatPage(props: {
       )}
       <section id="messages" class="messages">
         {visible.map((m) => (
-          <div class={`bubble ${m.message.role}`}>{textOf(m.message)}</div>
+          <div id={`message-${m.id}`} class={`bubble ${m.message.role}`}>{textOf(m.message)}</div>
         ))}
       </section>
       {props.approvals.length === 0 && <Suggestions list={currentSuggestions(props.messages)} />}
