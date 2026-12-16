@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { appendMessages, homeConversation, taskConversation } from './chat/store.ts';
+import { appendMessages, declinePendingApprovals, homeConversation, taskConversation } from './chat/store.ts';
 import { config } from './config.ts';
 import { db, schema } from './db/index.ts';
 import type { Task, TaskState, User } from './db/schema.ts';
@@ -36,27 +36,30 @@ export function startTask(
   user: User,
   input: { title: string; brief: string; steps?: string; parentId?: number; channelId?: number | null },
 ): Task {
-  const parent = input.parentId ? findTask(user.id, input.parentId) : undefined;
-  const task = db()
-    .insert(schema.tasks)
-    .values({
-      userId: user.id,
-      parentId: input.parentId,
-      channelId: input.channelId ?? parent?.channelId ?? null,
-      title: input.title,
-      brief: input.brief,
-      steps: parseSteps(input.steps),
-    })
-    .returning()
-    .get();
-  const conversationId = taskConversation(user.id, task.id);
-  appendMessages(conversationId, [{ role: 'user', content: `Бриф задачи «${task.title}»:\n${input.brief}` }]);
-  enqueue(user.id, task.id, { kind: 'text', text: 'Начни работу по брифу.' });
-  return task;
+  return db().transaction(() => {
+    const parent = input.parentId ? findTask(user.id, input.parentId) : undefined;
+    const task = db()
+      .insert(schema.tasks)
+      .values({
+        userId: user.id,
+        parentId: input.parentId,
+        channelId: input.channelId ?? parent?.channelId ?? null,
+        title: input.title,
+        brief: input.brief,
+        steps: parseSteps(input.steps),
+      })
+      .returning()
+      .get();
+    const conversationId = taskConversation(user.id, task.id);
+    appendMessages(conversationId, [{ role: 'user', content: `Бриф задачи «${task.title}»:\n${input.brief}` }]);
+    enqueue(user.id, task.id, { kind: 'text', text: 'Начни работу по брифу.' });
+    return task;
+  }, { behavior: 'immediate' });
 }
 
 /** A message for a task's worker, from the owner or the coordinator. Wakes the worker. */
 export function messageTask(user: User, task: Task, text: string, from: 'owner' | 'coordinator'): void {
+  if (from === 'coordinator' && (task.state === 'stopped' || task.state === 'done')) return;
   const conversationId = taskConversation(user.id, task.id);
   const content = from === 'owner' ? text : `[Сообщение от координатора] ${text}`;
   appendMessages(conversationId, [{ role: 'user', content }], from === 'coordinator');
@@ -65,8 +68,17 @@ export function messageTask(user: User, task: Task, text: string, from: 'owner' 
 }
 
 export function setTaskState(task: Task, state: TaskState, question: string | null): void {
-  db().update(schema.tasks).set({ state, question }).where(eq(schema.tasks.id, task.id)).run();
-  if (state === 'done' || state === 'stopped') cancelQueued(task.id);
+  db().transaction(() => {
+    db().update(schema.tasks).set({ state, question }).where(eq(schema.tasks.id, task.id)).run();
+    if (state === 'done' || state === 'stopped') closeTaskQueue(task);
+  }, { behavior: 'immediate' });
+}
+
+function closeTaskQueue(task: Task): void {
+  cancelQueued(task.id);
+  const existing = db().select({ id: schema.conversations.id }).from(schema.conversations)
+    .where(and(eq(schema.conversations.userId, task.userId), eq(schema.conversations.taskId, task.id))).get();
+  if (existing) declinePendingApprovals(existing.id, 'Задача закрыта. Для этого действия нужно новое подтверждение.');
 }
 
 /**
@@ -78,16 +90,18 @@ export async function postReport(
   task: Task,
   report: { text: string; state: TaskState; question?: string | null },
 ): Promise<void> {
-  db()
-    .update(schema.tasks)
-    .set({
-      report: report.text,
-      state: report.state,
-      question: report.state === 'needs_you' ? (report.question ?? report.text.slice(0, 200)) : null,
-    })
-    .where(eq(schema.tasks.id, task.id))
-    .run();
-  if (report.state === 'done') cancelQueued(task.id);
+  db().transaction(() => {
+    db()
+      .update(schema.tasks)
+      .set({
+        report: report.text,
+        state: report.state,
+        question: report.state === 'needs_you' ? (report.question ?? report.text.slice(0, 200)) : null,
+      })
+      .where(eq(schema.tasks.id, task.id))
+      .run();
+    if (report.state === 'done' || report.state === 'stopped') closeTaskQueue(task);
+  }, { behavior: 'immediate' });
 
   appendMessages(homeConversation(user.id, task.channelId), [
     { role: 'assistant', content: [{ type: 'text', text: `«${task.title}»: ${report.text}` }] },

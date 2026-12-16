@@ -7,7 +7,7 @@ import type { Job } from '../db/schema.ts';
 import { notify } from '../notify.ts';
 import { ownerClock } from '../scheduler/time.ts';
 import { findTask, postReport, setTaskState, takeRun } from '../tasks.ts';
-import { claim, dueJobs, enqueue, finish, requeueStale } from './jobs.ts';
+import { claim, dueJobs, enqueue, finish, recoverInterruptedJobs } from './jobs.ts';
 import { overDailyLimit } from '../usage.ts';
 
 const CONTINUE = 'Продолжай с того места, где остановился.';
@@ -21,7 +21,7 @@ export async function runJob(job: Job): Promise<void> {
   const task = user && findTask(user.id, job.taskId);
   if (!user || !task) return finish(job, 'missing');
 
-  if (job.input.kind === 'text' && (task.state === 'done' || task.state === 'stopped')) {
+  if (task.state === 'done' || task.state === 'stopped') {
     return finish(job, 'task closed');
   }
 
@@ -112,6 +112,6 @@ export async function drain(now = () => new Date(), maxRounds = 50): Promise<voi
 }
 
 export function startWorkers(): NodeJS.Timeout {
-  requeueStale();
+  recoverInterruptedJobs();
   return setInterval(() => void tick(new Date(), false), 2000);
 }
