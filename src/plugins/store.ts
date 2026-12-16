@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 import type { Plugin } from '../db/schema.ts';
 import { seal, unseal } from '../vault/crypto.ts';
@@ -62,7 +62,9 @@ export function removePlugin(plugin: Plugin): void {
 }
 
 export function setPluginEnabled(plugin: Plugin, enabled: boolean): void {
-  db().update(schema.plugins).set({ enabled, lastError: null }).where(eq(schema.plugins.id, plugin.id)).run();
+  db().update(schema.plugins)
+    .set({ enabled, lastError: null, bindingVersion: sql`${schema.plugins.bindingVersion} + 1` })
+    .where(and(eq(schema.plugins.id, plugin.id), eq(schema.plugins.userId, plugin.userId), eq(schema.plugins.enabled, !enabled))).run();
 }
 
 export function recordPluginCheck(pluginId: number, result: { toolCount: number } | { error: string }): void {

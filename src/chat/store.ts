@@ -169,8 +169,8 @@ export function markUncertainApproval(conversationId: number, approvalId: string
 }
 
 /** Cancel unapproved requests without executing their tools. */
-export function declinePendingApprovals(conversationId: number, reason: string): void {
-  const open = pendingApprovals(conversationId);
+export function declinePendingApprovals(conversationId: number, reason: string, matches: (approval: PendingApproval) => boolean = () => true): void {
+  const open = pendingApprovals(conversationId).filter(matches);
   if (!open.length) return;
   const content = open.flatMap((p) => [
     { type: 'tool-approval-response', approvalId: p.approvalId, approved: false, reason },

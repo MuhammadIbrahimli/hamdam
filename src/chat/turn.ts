@@ -5,7 +5,7 @@ import { backgroundHistory } from '../ai/backgroundContext.ts';
 import { estimateTokens, roleForPrompt, type ModelRole } from '../ai/model.ts';
 import { db, schema } from '../db/index.ts';
 import type { Task, Channel, User } from '../db/schema.ts';
-import { loadPluginTools } from '../plugins/mcp.ts';
+import { isRevokedPluginTool, loadPluginTools, MCP_REVOKED, pluginTools } from '../plugins/mcp.ts';
 import { appendMessages, currentSuggestions, declinePendingApprovals, mainConversation, pendingApprovals, replaceContent, setSuggestions, storedMessages } from './store.ts';
 import { splitSuggestions, visiblePrefix, withoutSuggestions } from './suggestions.ts';
 
@@ -60,6 +60,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
   const background = role === 'worker' || (input.kind === 'text' && input.hidden === true);
   if (role === 'worker') options.signal?.throwIfAborted();
   if (running.has(conversationId)) throw new TurnDeferred('busy');
+  if (input.kind === 'text') declinePendingApprovals(conversationId, MCP_REVOKED, (p) => isRevokedPluginTool(user.id, p.toolName));
   // Scheduled text is not an owner response to a waiting card. It also
   // cannot pass unresolved tool calls on to the model as ordinary history.
   if (input.kind === 'text' && input.hidden && pendingApprovals(conversationId).length) {
@@ -74,7 +75,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     const strict = input.kind === 'text' && currentSuggestions(storedMessages(conversationId)).includes(input.text);
 
     let userRow: number | undefined;
-    let proposedDecision: { message: ModelMessage; toolCallId: string } | undefined;
+    let proposedDecision: { message: ModelMessage; toolCallId: string; toolName: string; approvalId: string } | undefined;
     if (input.kind === 'text') {
       if (!input.hidden) declinePendingApprovals(conversationId,
         'Владелец написал сообщение вместо того, чтобы нажать кнопку. Шаг не сделан; если он ещё нужен, спроси снова новой карточкой.');
@@ -86,12 +87,18 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       const content = [
         { type: 'tool-approval-response', approvalId: input.approvalId, approved: input.approved, reason: input.reason },
       ];
-      proposedDecision = { message: { role: 'tool', content } as ModelMessage, toolCallId: pending.toolCallId };
+      proposedDecision = { message: { role: 'tool', content } as ModelMessage, ...pending };
     }
 
     // Plugins (MCP servers) are listed before the agent is built; a dead one only loses its tools.
     await loadPluginTools(user).catch(() => undefined);
     if (role === 'worker') options.signal?.throwIfAborted();
+    if (proposedDecision?.toolName.startsWith('mcp_') &&
+      (isRevokedPluginTool(user.id, proposedDecision.toolName) || !pluginTools(user)[proposedDecision.toolName])) {
+      declinePendingApprovals(conversationId, MCP_REVOKED, (p) => p.approvalId === proposedDecision!.approvalId);
+      yield { type: 'error', message: MCP_REVOKED };
+      return;
+    }
     const history = storedMessages(conversationId).map((m) => m.message);
     if (proposedDecision) history.push(proposedDecision.message);
     const packed = background ? backgroundHistory(history) : { messages: history, omitted: 0 };

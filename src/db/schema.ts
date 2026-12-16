@@ -399,12 +399,13 @@ export const plugins = sqliteTable(
     userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    /** Short name used in tool names: mcp_<slug>_<tool>. */
+    /** Human-readable hint in generated tool names. */
     slug: text('slug').notNull(),
     name: text('name').notNull(),
     url: text('url').notNull(),
     token: text('token'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    bindingVersion: integer('binding_version').notNull().default(1),
     toolCount: integer('tool_count').notNull().default(0),
     lastError: text('last_error'),
     ...timestamps,
