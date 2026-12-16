@@ -1,11 +1,13 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { openCheckpointJournal } from '../src/code/checkpoint-journal.ts';
 
 function fixture(run: (input: Parameters<typeof openCheckpointJournal>[0], base: string) => void) {
-  const base = mkdtempSync(join(realpathSync(tmpdir()), 'checkpoint-test-'));
+  // Hosted Windows TEMP can use an 8.3 alias. Test with the native canonical path, without relaxing production checks.
+  const tempRoot = process.platform === 'win32' ? homedir() : tmpdir();
+  const base = realpathSync.native(mkdtempSync(join(realpathSync.native(tempRoot), 'checkpoint-test-')));
   try {
     const root = join(base, 'project'), state = join(base, 'private');
     mkdirSync(root, {mode: 0o700}); mkdirSync(state, {mode: 0o700});
