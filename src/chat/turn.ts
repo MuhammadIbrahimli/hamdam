@@ -97,7 +97,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
     const packed = background ? backgroundHistory(history) : { messages: history, omitted: 0 };
     const messages = packed.messages;
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
-    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, {
+    const agent = buildAgent(user, { role, task: options.task, channel: options.channel, historyBeforeMessageId: userRow }, {
       model: background ? wanted : roleForPrompt(wanted, estimateTokens(messages)), strict,
       signal: role === 'worker' ? options.signal : undefined, background, historyOmitted: packed.omitted > 0,
     });
