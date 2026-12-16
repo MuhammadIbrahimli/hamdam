@@ -3,6 +3,7 @@ import { wrapLanguageModel, type LanguageModel } from 'ai';
 import { db, schema } from '../db/index.ts';
 import { ownerClock } from '../scheduler/time.ts';
 import { costOf } from './prices.ts';
+import { assertBackgroundPromptSize } from './backgroundContext.ts';
 import type { ModelSpec } from './model.ts';
 
 // Direct Anthropic Haiku 5.5: 1M input tokens, premium five-minute cache
@@ -70,6 +71,7 @@ export function guardBackgroundModel(lm: LanguageModel, spec: ModelSpec, userId:
       }),
       wrapGenerate: async ({ doGenerate, params }) => {
         preflight(spec, params.tools);
+        assertBackgroundPromptSize(params.prompt, params.tools);
         const id = reserveBackgroundRequest(userId, REQUEST_HOLD_MICROS);
         const response = await doGenerate();
         settleUsage(userId, id, response.usage);
@@ -77,6 +79,7 @@ export function guardBackgroundModel(lm: LanguageModel, spec: ModelSpec, userId:
       },
       wrapStream: async ({ doStream, params }) => {
         preflight(spec, params.tools);
+        assertBackgroundPromptSize(params.prompt, params.tools);
         const id = reserveBackgroundRequest(userId, REQUEST_HOLD_MICROS);
         const response = await doStream();
         let reported: Parameters<typeof settleUsage>[2] | undefined;
