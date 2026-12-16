@@ -2,7 +2,7 @@
 // an approval. This is not an OS sandbox and it must not be exposed to a shell.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, open, realpath, rename, unlink } from 'node:fs/promises';
+import { link, lstat, open, opendir, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
@@ -187,6 +187,90 @@ export class CodeWorkspace {
     const hit = await this.snapshot((await this.resolvePath(path)).file);
     if (!hit) deny();
     return safeText(hit.bytes);
+  }
+
+  async list(owner: string, folder = '') {
+    this.checkOwner(owner);
+    const parts = folder === '' ? [] : pieces(folder);
+    const path = parts.join('/');
+    const loc = await this.resolvePath(path ? path + '/_guard' : '_guard');
+    const files: { path: string; kind: 'file' | 'directory' }[] = [];
+    let examined = 0, truncated = false;
+    for await (const entry of await opendir(loc.dir)) {
+      if (++examined > 192) { truncated = true; break; }
+      if ((!entry.isFile() && !entry.isDirectory()) || entry.isSymbolicLink() ||
+          /^(?:node_modules|vendor|dist|coverage|\.cache)$/i.test(entry.name)) continue;
+      const candidate = path ? path + '/' + entry.name : entry.name;
+      try {
+        const resolved = await this.resolvePath(candidate);
+        const stat = await lstat(resolved.file, { bigint: true });
+        if (stat.isSymbolicLink() || relative(resolved.file, await realpath(resolved.file))) continue;
+        if (stat.isDirectory()) files.push({ path: candidate, kind: 'directory' });
+        else if (stat.isFile() && stat.nlink === 1n && stat.size <= BigInt(MAX_BYTES))
+          files.push({ path: candidate, kind: 'file' });
+      } catch { /* Protected, missing and unreadable entries are not reported. */ }
+    }
+    return { entries: files.sort((a, b) => a.path.localeCompare(b.path)), truncated };
+  }
+
+  async glob(owner: string, namePattern = '*', folder = '') {
+    this.checkOwner(owner);
+    // Name-only * and ? matcher. Recursion is bounded independently of pattern.
+    if (namePattern.length < 1 || namePattern.length > 100 || /[\\/:<>|\[\]\x00-\x1f]/u.test(namePattern)) deny();
+    if (folder) pieces(folder);
+    const matches = (name: string) => {
+      let previous = new Uint8Array(name.length + 1);
+      previous[0] = 1;
+      for (const c of namePattern.split('')) {
+        const row = new Uint8Array(name.length + 1);
+        if (c === '*') row[0] = previous[0];
+        for (let i = 1; i <= name.length; i++) row[i] = c === '*'
+          ? previous[i] || row[i - 1]
+          : (c === '?' || c === name[i - 1]) ? previous[i - 1] : 0;
+        previous = row;
+      }
+      return previous[name.length] === 1;
+    };
+    const dirs = [{ path: folder, depth: 0 }], files: string[] = [];
+    let index = 0, truncated = false;
+    for (; index < dirs.length && index < 32; index++) {
+      const dir = dirs[index];
+      const result = await this.list(owner, dir.path);
+      truncated ||= result.truncated;
+      for (const entry of result.entries) {
+        if (entry.kind === 'directory') {
+          if (dir.depth >= 8 || dirs.length >= 32) truncated = true;
+          else dirs.push({ path: entry.path, depth: dir.depth + 1 });
+        } else if (matches(entry.path.split('/').at(-1)!)) {
+          if (files.length >= 96) return { files, truncated: true };
+          files.push(entry.path);
+        }
+      }
+    }
+    return { files, truncated: truncated || index < dirs.length };
+  }
+
+  async search(owner: string, literal: string, namePattern = '*', folder = '') {
+    this.checkOwner(owner);
+    if (!literal || literal.length > 180 || /[\r\n]/u.test(literal)) deny();
+    const candidates = await this.glob(owner, namePattern, folder);
+    const results: { path: string; line: number; excerpt: string }[] = [];
+    let bytes = 0, truncated = candidates.truncated || candidates.files.length > 48;
+    for (const path of candidates.files.slice(0, 48)) {
+      let contents: string;
+      try { contents = await this.read(owner, path); }
+      catch { continue; }
+      bytes += Buffer.byteLength(contents);
+      if (bytes > 1024 * 1024) { truncated = true; break; }
+      const lines = contents.split(/\r?\n/u);
+      for (const [i, line] of lines.entries()) {
+        const offset = line.indexOf(literal);
+        if (offset < 0) continue;
+        if (results.length >= 80) return { results, truncated: true };
+        results.push({ path, line: i + 1, excerpt: line.slice(Math.max(0, offset - 40), offset + literal.length + 70) });
+      }
+    }
+    return { results, truncated };
   }
 
   async propose(owner: string, action: FileAction) {

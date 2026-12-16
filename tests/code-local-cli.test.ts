@@ -16,7 +16,7 @@ it('local console refuses outside writes, applies only confirmed edit, and separ
       input: [
         'write', '../marker.txt', 'break', 'edit', 'main.txt', 'start', 'no', 'нет',
         'edit', 'main.txt', 'start', 'yes', 'да',
-        'read', 'main.txt', 'undo', 'нет', 'read', 'main.txt', 'undo', 'да', 'read', 'main.txt', 'exit',
+        'list', 'find', 'yes', 'read', 'main.txt', 'undo', 'нет', 'read', 'main.txt', 'undo', 'да', 'read', 'main.txt', 'exit',
         '',
       ].join('\n'),
       encoding: 'utf8', timeout: 12_000,
@@ -26,6 +26,7 @@ it('local console refuses outside writes, applies only confirmed edit, and separ
     expect(run.stdout).toContain('Без изменений.');
     expect(run.stdout).toContain('Правка применена.');
     expect(run.stdout).toContain('yes\r\nend\r\n');
+    expect(run.stdout).toContain('main.txt:1: yes');
     expect(run.stdout).toContain('Правка отменена.');
     expect(await readFile(file, 'utf8')).toBe('start\r\nend\r\n');
     expect(await readFile(outside, 'utf8')).toBe('untouched');

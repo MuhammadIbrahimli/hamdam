@@ -151,3 +151,20 @@ it('an explicitly configured private journal restores checkpoints after closing 
   expect(await last.read(owner, 'test file.ts')).toBe('start\r\nend\r\n');
   await last.close(owner);
 });
+
+it('lists and searches only approved readable files, without following junctions or exposing secret text', async () => {
+  await mkdir(join(root, 'src folder'));
+  await writeFile(join(root, 'src folder', 'main.ts'), 'first line\r\nfeature: visible\r\n');
+  await writeFile(join(root, 'src folder', '.env'), 'feature=private');
+  await writeFile(join(root, 'suspicious.ts'), 'feature -----BEGIN PRIVATE KEY-----');
+  await writeFile(join(outside, 'marker.ts'), 'feature: outside');
+  await symlink(outside, join(root, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+  const host = await CodeWorkspace.open(owner, root);
+  expect((await host.list(owner)).entries.some(e => e.path === 'alias')).toBe(false);
+  expect((await host.glob(owner, 'm?in.ts')).files).toEqual(['src folder/main.ts']);
+  expect((await host.search(owner, 'feature', '*.ts')).results).toEqual([
+    {path: 'src folder/main.ts', line: 2, excerpt: 'feature: visible'},
+  ]);
+  await expect(host.search(other, 'feature')).rejects.toThrow();
+  await expect(host.glob(owner, '*.ts', '../approved folder extra')).rejects.toThrow();
+});

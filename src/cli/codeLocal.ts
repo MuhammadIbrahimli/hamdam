@@ -22,9 +22,24 @@ async function main() {
   const history: string[] = [];
   try {
     for (;;) {
-      const command = await ask('Команда: read, edit, write, undo или exit');
+      const command = await ask('Команда: list, find, read, edit, write, undo или exit');
       if (command === null || command === 'exit') break;
       try {
+        if (command === 'list') {
+          const listed = await workspace.list(owner);
+          for (const item of listed.entries) tell(item.path + (item.kind === 'directory' ? '/' : ''));
+          if (listed.truncated) tell('Список ограничен.');
+          continue;
+        }
+        if (command === 'find') {
+          const query = await ask('Что найти в тексте проекта?');
+          if (query) {
+            const found = await workspace.search(owner, query);
+            for (const item of found.results) tell(item.path + ':' + item.line + ': ' + item.excerpt);
+            if (found.truncated) tell('Достигнут предел поиска.');
+          }
+          continue;
+        }
         if (command === 'undo') {
           if (!history.length) { tell('Нет правки для отката.'); continue; }
           if (await ask('Откатить последнюю правку? Введи да.') === 'да') {
