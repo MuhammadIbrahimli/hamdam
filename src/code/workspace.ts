@@ -5,6 +5,8 @@ import { constants } from 'node:fs';
 import { link, lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
+import { z } from 'zod';
+import { openCheckpointJournal } from './checkpoint-journal.ts';
 
 export type WorkspaceMode = 'ask' | 'auto-edit' | 'plan';
 export type FileAction =
@@ -17,6 +19,22 @@ type Planned = {
   requiresApproval: boolean; expiry: number;
 };
 type Saved = Omit<Planned, 'expiry' | 'requiresApproval'> & { afterStamp: Stamp };
+type Journal = ReturnType<typeof openCheckpointJournal>;
+type JournalConfig = Omit<Parameters<typeof openCheckpointJournal>[0], 'owner' | 'canonicalWorkspaceRoot'>;
+const savedStampSchema = z.object({ dev: z.string().regex(/^\d{1,32}$/), ino: z.string().regex(/^\d{1,32}$/) });
+const savedChangeSchema = z.object({
+  path: z.string(),
+  before: z.object({ bytes: z.string(), stamp: savedStampSchema, mode: z.number().int().min(0).max(0o777) }).nullable(),
+  after: z.string(), parent: savedStampSchema, afterStamp: savedStampSchema.optional(),
+});
+const stampData = (s: Stamp) => ({ dev: String(s.dev), ino: String(s.ino) });
+const loadStamp = (s: z.infer<typeof savedStampSchema>) => ({ dev: BigInt(s.dev), ino: BigInt(s.ino) });
+function journalData(p: Omit<Saved, 'afterStamp'>, afterStamp?: Stamp) {
+  return { path: p.path, before: p.before ? { bytes: p.before.bytes.toString('base64'),
+    stamp: stampData(p.before.stamp), mode: p.before.mode } : null,
+    after: p.after.toString('base64'), parent: stampData(p.parent),
+    afterStamp: afterStamp && stampData(afterStamp) };
+}
 const MAX_BYTES = 128 * 1024;
 const MAX_STEPS = 32;
 const APPROVAL_LIFETIME_MS = 10 * 60_000;
@@ -43,6 +61,7 @@ function safeText(bytes: Buffer): string {
   if (bytes.length > MAX_BYTES || bytes.includes(0)) deny();
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { deny(); }
+  if (/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(text)) deny();
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|rk)-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[\w]{30,}|\bAKIA[A-Z0-9]{16}\b|\bxox[abpr]-[\w-]{10,}|\b[Aa]uthorization\s*:\s*[Bb]earer\s+\S+|\b(?:password|api[_-]?key|access[_-]?token)\s*=\s*\S{8,}/u.test(text)) deny();
   return text;
 }
@@ -54,6 +73,7 @@ function preferredEol(text: string): '\n' | '\r\n' {
 export class CodeWorkspace {
   private readonly proposals = new Map<string, Planned>();
   private readonly checkpoints = new Map<string, Saved>();
+  private readonly uncertain = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
 
   private constructor(
@@ -61,9 +81,10 @@ export class CodeWorkspace {
     private readonly root: string,
     private readonly rootStamp: Stamp,
     private readonly mode: WorkspaceMode,
+    private readonly journal?: Journal,
   ) {}
 
-  static async open(owner: string, ownerSelectedRoot: string, mode: WorkspaceMode = 'ask') {
+  static async open(owner: string, ownerSelectedRoot: string, mode: WorkspaceMode = 'ask', persistence?: JournalConfig) {
     if (!owner || !isAbsolute(ownerSelectedRoot) || !['ask', 'auto-edit', 'plan'].includes(mode) ||
         /^[\\/]{2}/.test(ownerSelectedRoot)) deny();
     const selected = resolve(ownerSelectedRoot);
@@ -76,8 +97,41 @@ export class CodeWorkspace {
     // A selected project itself must not be a protected location.
     const drive = process.platform === 'win32' ? canonical.slice(3) : canonical.slice(1);
     pieces(drive);
-    return new CodeWorkspace(owner, canonical, st, mode);
+    const journal = persistence && openCheckpointJournal({ ...persistence, owner, canonicalWorkspaceRoot: canonical });
+    const workspace = new CodeWorkspace(owner, canonical, st, mode, journal);
+    try {
+      for (const row of journal?.load() ?? []) {
+        if (row.status === 'undone') continue;
+        const p = savedChangeSchema.parse(row.payload);
+        pieces(p.path);
+        if (row.status === 'prepared') {
+          // After a crash, the intent might already have changed the file.
+          // Do not retry or undo it automatically.
+          workspace.uncertain.add(workspace.pathKey(p.path));
+          continue;
+        }
+        if (!p.afterStamp) deny();
+        const after = Buffer.from(p.after, 'base64');
+        safeText(after);
+        const before = p.before && { bytes: Buffer.from(p.before.bytes, 'base64'),
+          mode: p.before.mode, stamp: loadStamp(p.before.stamp) };
+        if (before) safeText(before.bytes);
+        workspace.checkpoints.set(row.id, { path: p.path, before, after,
+          parent: loadStamp(p.parent), afterStamp: loadStamp(p.afterStamp) });
+      }
+      return workspace;
+    } catch (e) {
+      journal?.close();
+      throw e;
+    }
   }
+
+  async close(owner: string) {
+    this.checkOwner(owner);
+    await this.exclusive(async () => { this.journal?.close(); });
+  }
+
+  private pathKey(p: string) { return p.replace(/\\/g, '/').toLowerCase(); }
 
   private checkOwner(owner: string) { if (this.owner !== owner) deny(); }
 
@@ -142,6 +196,7 @@ export class CodeWorkspace {
     return this.exclusive(async () => {
       for (const [id, p] of this.proposals) if (p.expiry <= Date.now()) this.proposals.delete(id);
       if (this.proposals.size >= MAX_STEPS) deny();
+      if (this.uncertain.has(this.pathKey(input.path))) deny();
       const loc = await this.resolvePath(input.path);
       const hit = await this.snapshot(loc.file);
       const before = hit ? safeText(hit.bytes) : null;
@@ -193,6 +248,11 @@ export class CodeWorkspace {
     }
   }
 
+  async reject(owner: string, id: string) {
+    this.checkOwner(owner);
+    await this.exclusive(async () => { this.proposals.delete(id); });
+  }
+
   async apply(owner: string, id: string, approved = false) {
     this.checkOwner(owner);
     return this.exclusive(async () => {
@@ -200,8 +260,16 @@ export class CodeWorkspace {
       if (!p || p.expiry <= Date.now() || this.mode === 'plan' ||
           (p.requiresApproval && approved !== true) || this.checkpoints.size >= MAX_STEPS) deny();
       this.proposals.delete(id); // an approved intent is consumed even if the disk changed
-      const afterStamp = await this.replace(p.path, p.parent, p.before, p.after, p.before?.mode ?? 0o600);
+      const pathKey = this.pathKey(p.path);
+      if (this.uncertain.has(pathKey)) deny();
       const checkpoint = randomUUID();
+      if (this.journal) {
+        this.journal.prepare(checkpoint, journalData(p));
+        this.uncertain.add(pathKey);
+      }
+      const afterStamp = await this.replace(p.path, p.parent, p.before, p.after, p.before?.mode ?? 0o600);
+      this.journal?.markApplied(checkpoint, journalData(p, afterStamp));
+      this.uncertain.delete(pathKey);
       this.checkpoints.set(checkpoint, { path: p.path, parent: p.parent, before: p.before, after: p.after, afterStamp });
       return { checkpoint, hash: fingerprint(p.after) };
     });
@@ -212,21 +280,27 @@ export class CodeWorkspace {
     return this.exclusive(async () => {
       const saved = this.checkpoints.get(checkpoint);
       if (!saved || approved !== true || this.mode === 'plan') deny();
+      if (this.uncertain.has(this.pathKey(saved.path))) deny();
       const now = await this.resolvePath(saved.path);
       const hit = await this.snapshot(now.file);
       if (!sameStamp(now.parent, saved.parent) || !hit ||
           !sameStamp(hit.stamp, saved.afterStamp) || !hit.bytes.equals(saved.after)) deny();
+      const updates: { id: string; payload: unknown }[] = [];
       if (saved.before) {
         const restored = await this.replace(saved.path, saved.parent, hit, saved.before.bytes, saved.before.mode);
         // Rewinding a second edit recreates the previous inode. Keep the earlier
         // checkpoint usable only if it targeted precisely that prior inode.
-        for (const prior of this.checkpoints.values()) {
+        for (const [previousId, prior] of this.checkpoints) {
           if (prior !== saved && sameStamp(prior.afterStamp, saved.before.stamp) &&
-              prior.path === saved.path && prior.after.equals(saved.before.bytes)) prior.afterStamp = restored;
+              prior.path === saved.path && prior.after.equals(saved.before.bytes)) {
+            prior.afterStamp = restored;
+            updates.push({ id: previousId, payload: journalData(prior, restored) });
+          }
         }
       } else {
         await unlink(now.file); // undo of a creation counts as deletion, always approved
       }
+      this.journal?.markUndone(checkpoint, updates);
       this.checkpoints.delete(checkpoint);
     });
   }

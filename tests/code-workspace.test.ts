@@ -128,3 +128,26 @@ describe('checkpoint safety', () => {
     await expect(readFile(join(root, filename))).rejects.toThrow();
   });
 });
+
+it('an explicitly configured private journal restores checkpoints after closing and reopening the host', async () => {
+  const state = join(base, 'owner state');
+  await mkdir(state, { mode: 0o700 });
+  // On Windows the fixture supplies a controlled stub. A real verifier is required in production.
+  const config = { hostStateDirectory: state, session: 'workspace-restart', verifyWindowsPrivateAcl: () => true };
+  const first = await CodeWorkspace.open(owner, root, 'auto-edit', config);
+  const p1 = await first.propose(owner, { kind: 'write', path: 'test file.ts', content: 'first' });
+  const v1 = await first.apply(owner, p1.id);
+  const p2 = await first.propose(owner, { kind: 'write', path: 'test file.ts', content: 'second' });
+  const v2 = await first.apply(owner, p2.id);
+  await first.close(owner);
+
+  const next = await CodeWorkspace.open(owner, root, 'ask', config);
+  expect(await next.read(owner, 'test file.ts')).toBe('second');
+  await next.undo(owner, v2.checkpoint, true);
+  await next.close(owner);
+
+  const last = await CodeWorkspace.open(owner, root, 'ask', config);
+  await last.undo(owner, v1.checkpoint, true);
+  expect(await last.read(owner, 'test file.ts')).toBe('start\r\nend\r\n');
+  await last.close(owner);
+});

@@ -16,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "user": "tsx src/cli/user.ts",
     "eval": "tsx src/cli/eval.ts",
-    "vault:key": "tsx src/cli/vaultKey.ts"
+    "vault:key": "tsx src/cli/vaultKey.ts",
+    "code:local": "tsx src/cli/codeLocal.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.120",
