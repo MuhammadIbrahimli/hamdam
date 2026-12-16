@@ -23,6 +23,7 @@ import { db, schema } from '../db/index.ts';
 import { taskStates, type User } from '../db/schema.ts';
 import { findTask, messageTask, setTaskState } from '../tasks.ts';
 import { findChannel } from '../channels.ts';
+import { abortWorkerRun } from '../workers/cancellation.ts';
 import { enqueue, queuedFor } from '../workers/jobs.ts';
 import { TaskPage } from './views/task.tsx';
 import { ChatPage } from './views/chat.tsx';
@@ -223,7 +224,9 @@ export function createApp(): Hono<Env> {
     if (state === 'working') {
       messageTask(user, task, 'Продолжай работу.', 'owner');
     } else {
-      setTaskState(task, state as (typeof taskStates)[number], null);
+      const interrupted = (state === 'stopped' || state === 'done') && abortWorkerRun(task.id);
+      const question = interrupted ? 'Исполнитель остановлен. Действие, уже отправленное во внешний сервис, могло выполниться. Проверь его результат перед повтором.' : null;
+      setTaskState(task, state as (typeof taskStates)[number], question);
     }
     return c.redirect(String(form.back ?? '/tasks').startsWith('/') ? String(form.back ?? '/tasks') : '/tasks');
   });

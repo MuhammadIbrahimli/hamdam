@@ -51,6 +51,7 @@ export class TurnError extends Error {}
 export async function* runTurn(user: User, input: TurnInput, options: TurnOptions = {}): AsyncGenerator<TurnEvent> {
   const conversationId = options.conversationId ?? mainConversation(user.id);
   const role = options.role ?? 'coordinator';
+  if (role === 'worker') options.signal?.throwIfAborted();
   if (running.has(conversationId)) throw new TurnError('busy');
   running.add(conversationId);
 
@@ -77,9 +78,10 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
 
     // Plugins (MCP servers) are listed before the agent is built; a dead one only loses its tools.
     await loadPluginTools(user).catch(() => undefined);
+    if (role === 'worker') options.signal?.throwIfAborted();
     const messages = storedMessages(conversationId).map((m) => m.message);
     const wanted = options.model ?? (role === 'worker' ? config.HAMDAM_WORKER_MODEL : 'main');
-    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)), strict, background: input.kind === 'text' && input.hidden === true });
+    const agent = buildAgent(user, { role, task: options.task, channel: options.channel }, { model: roleForPrompt(wanted, estimateTokens(messages)), strict, signal: role === 'worker' ? options.signal : undefined, background: input.kind === 'text' && input.hidden === true });
     let raw = '';
     let shown = 0;
     let text = '';
@@ -135,6 +137,7 @@ export async function* runTurn(user: User, input: TurnInput, options: TurnOption
       const steps = await result.steps;
       stepLimited = steps.at(-1)?.finishReason === 'tool-calls' && approvals === 0;
       const hidden = input.kind === 'text' && !!input.hidden;
+      if (role === 'worker') options.signal?.throwIfAborted();
       const saved = dropDuplicateResults(response.messages, approvalRow?.content).map(withoutSuggestions);
       const ids = appendMessages(conversationId, saved, hidden);
       // Only the main chat and channels offer answers, and never beside an approval card.

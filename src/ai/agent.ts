@@ -78,6 +78,7 @@ function systemMessage(text: string, provider: string): SystemModelMessage {
 export type BuildOptions = {
   model?: ModelRole;
   background?: boolean;
+  signal?: AbortSignal;
   /** Every outward step waits for its card, whatever the owner relaxed; used when the owner only tapped a suggestion. */
   strict?: boolean;
 };
@@ -85,7 +86,17 @@ export type BuildOptions = {
 export function buildAgent(user: User, context: AgentContext = { role: 'coordinator' }, options: BuildOptions = {}) {
   const entries = toolsFor(user, context);
   const tools: Record<string, Tool<any, any>> = Object.fromEntries(
-    Object.entries(entries).map(([name, entry]) => [name, entry.tool]),
+    Object.entries(entries).map(([name, entry]) => {
+      const execute = entry.tool.execute;
+      if (!execute || !options.signal) return [name, entry.tool];
+      return [name, {
+        ...entry.tool,
+        execute: (input: any, execution: Parameters<typeof execute>[1]) => {
+          options.signal?.throwIfAborted();
+          return execute(input, execution);
+        },
+      }];
+    }),
   );
   const worker = context.role === 'worker' && context.task;
   const role = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
