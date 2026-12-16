@@ -132,8 +132,12 @@ export const memories = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     kind: text('kind', { enum: memoryKinds }).notNull(),
     body: text('body').notNull(),
-    /** Null: known everywhere. Set: only inside that channel. */
+    /** Null means originating in the main chat; only shared notes cross chats. */
     channelId: integer('channel_id'),
+    shared: integer('shared', { mode: 'boolean' }).notNull().default(false),
+    ownerConfirmed: integer('owner_confirmed', { mode: 'boolean' }).notNull().default(false),
+    /** Only an entire verified visible message can be cited as the owner's words. */
+    sourceMessageId: integer('source_message_id').references(() => messages.id, { onDelete: 'set null' }),
     ...timestamps,
   },
   (t) => [index('memories_user_idx').on(t.userId)],

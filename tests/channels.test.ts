@@ -40,29 +40,49 @@ describe('channels', () => {
     expect(await (await app.get('/')).text()).not.toContain('Что дальше по запуску?');
   });
 
-  it('keeps a channel note inside the channel unless it is meant for everywhere', async () => {
+  it('keeps a verbatim note in the originating channel until the owner shares it from Memory', async () => {
     const user = await makeUser();
+    const anotherOwner = await makeUser('other@example.com');
     const channel = createChannel(user.id, 'Переезд');
-    scriptModel([
-      {
-        calls: [
-          { name: 'remember', input: { body: 'Переезд назначен на 20 января', kind: 'stated' } },
-          { name: 'remember', input: { body: 'Пишу по-русски', kind: 'stated', everywhere: true } },
-        ],
-      },
-      { text: 'Запомнил.' },
+    const otherChannel = createChannel(user.id, 'Личное');
+    const phrase = 'Переезд назначен на 20 января.';
+    const script = scriptModel([
+      { calls: [
+        { name: 'remember', input: { body: phrase, kind: 'stated', everywhere: true } },
+        { name: 'remember', input: { body: 'Переезд назначен на 15 января.', kind: 'stated' } },
+        { name: 'remember', input: { body: phrase, kind: 'stated' } },
+      ] },
+      { text: 'Записал.' },
     ]);
-    await events(await client(user).postJson(`/channels/${channel.id}/chat`, { text: 'Переезд 20 января. И пиши мне по-русски.' }));
+    const app = client(user);
+    await events(await app.postJson(`/channels/${channel.id}/chat`, { text: phrase }));
+    const [note, ...rest] = db().select().from(schema.memories).all();
+    expect(rest).toHaveLength(0);
+    expect(note.body).toBe(phrase);
+    expect(note.channelId).toBe(channel.id);
+    expect(note.shared).toBe(false);
+    expect(note.sourceMessageId).toBeTruthy();
+    const result = JSON.stringify(script.prompts[1]);
+    expect(result).toContain('Я не могу сделать заметку общей');
+    expect(result).toContain('Это не полный дословный текст');
+    const memory = await (await app.get('/memory')).text();
+    expect(memory).toContain('цитата из твоего сообщения');
+    expect(memory).toContain(`/channels/${channel.id}#message-${note.sourceMessageId}`);
 
-    const main = scriptModel([{ text: 'Привет.' }]);
-    await events(await client(user).postJson('/chat', { text: 'Привет' }));
-    const mainPrompt = JSON.stringify(main.prompts[0]);
-    expect(mainPrompt).toContain('Пишу по-русски');
-    expect(mainPrompt).not.toContain('20 января');
-
-    const inside = scriptModel([{ text: 'Помню.' }]);
-    await events(await client(user).postJson(`/channels/${channel.id}/chat`, { text: 'Когда переезд?' }));
-    expect(JSON.stringify(inside.prompts[0])).toContain('Переезд назначен на 20 января');
+    const before = scriptModel([{ text: 'Привет.' }]);
+    await events(await app.postJson('/chat', { text: 'Привет' }));
+    await events(await app.postJson(`/channels/${otherChannel.id}/chat`, { text: 'Что знаешь?' }));
+    expect(JSON.stringify(before.prompts)).not.toContain(phrase);
+    const route = `/memory/${note.id}/review`;
+    expect((await client(anotherOwner).postForm(route, { action: 'share' })).status).toBe(404);
+    expect((await app.postForm(route, { action: 'share' })).status).toBe(302);
+    const shared = scriptModel([{ text: 'Вижу.' }]);
+    await events(await app.postJson(`/channels/${otherChannel.id}/chat`, { text: 'Какая дата?' }));
+    expect(JSON.stringify(shared.prompts)).toContain(phrase);
+    expect((await app.postForm(route, { action: 'unshare' })).status).toBe(302);
+    const hiddenAgain = scriptModel([{ text: 'Не вижу.' }]);
+    await events(await app.postJson('/chat', { text: 'Сейчас видишь?' }));
+    expect(JSON.stringify(hiddenAgain.prompts)).not.toContain(phrase);
   });
 
   it('a task started in a channel reports back to that channel', async () => {
