@@ -29,7 +29,7 @@ export function reserveBackgroundRequest(userId: number, requestedMicros: number
       .from(holds)
       .where(and(eq(holds.userId, userId), or(eq(holds.day, day), isNull(holds.actualMicros)))).get();
     if ((row?.micros ?? 0) + requestedMicros > limitMicros) {
-      throw new BackgroundBudgetError('Недостаточно дневного бюджета для следующего фонового запроса. Платный запрос не отправлен.');
+      throw new BackgroundBudgetError('Недостаточно дневного бюджета для следующего запроса Haiku. Платный запрос не отправлен.');
     }
     return tx.insert(holds).values({ userId, day, reservedMicros: requestedMicros }).returning({ id: holds.id }).get().id;
   }, { behavior: 'immediate' });

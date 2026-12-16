@@ -57,6 +57,13 @@
       "when": 1797413819333,
       "tag": "0007_memory_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797416183805,
+      "tag": "0008_haiku_cost_metrics_and_briefs",
+      "breakpoints": true
     }
   ]
 }

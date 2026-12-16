@@ -46,7 +46,7 @@ export async function learnStyle(user: User): Promise<{ ok: true; style: string 
   }
   if (samples.length < 3) return { ok: false, reason: 'В отправленных мало твоих писем, чтобы понять стиль. Можно описать его самому.' };
 
-  const result = streamText({ model: model('main', user), prompt: prompt(samples) });
+  const result = streamText({ model: model('main', user), prompt: prompt(samples), maxRetries: 0 });
   let style = '';
   for await (const delta of result.textStream) style += delta;
   style = style.trim().slice(0, STYLE_MAX);
