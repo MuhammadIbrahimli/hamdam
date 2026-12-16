@@ -2,7 +2,7 @@ import { stepCountIs, ToolLoopAgent, type SystemModelMessage, type Tool } from '
 import { config } from '../config.ts';
 import type { User } from '../db/schema.ts';
 import { coordinatorInstructions, workerInstructions } from './instructions.ts';
-import { model, modelSpec, type ModelRole } from './model.ts';
+import { BACKGROUND_MODEL_ID, backgroundModelRole, model, modelSpec, type ModelRole } from './model.ts';
 import { guardBackgroundModel } from './backgroundBudget.ts';
 import { findSecrets, leakRefusal } from './leaks.ts';
 import { requiresApproval } from './policy.ts';
@@ -100,19 +100,34 @@ export function buildAgent(user: User, context: AgentContext = { role: 'coordina
     }),
   );
   const worker = context.role === 'worker' && context.task;
-  const role = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
+  const wanted = options.model ?? (worker ? config.HAMDAM_WORKER_MODEL : 'main');
+  const background = Boolean(worker) || options.background === true;
+  const role = background ? backgroundModelRole(wanted, user) : wanted;
   const spec = modelSpec(role, user);
   const instructions = worker ? workerInstructions(user, context.task!) : coordinatorInstructions(user, new Date(), context.channel);
-  const text = options.historyOmitted
-    ? instructions + '\nСтарая часть переписки не передана в этот запуск. Опирайся на бриф, записанные шаги, последний отчёт и доступные сообщения. Не считай отсутствующие решения принятыми. Если существенных данных не хватает, запроси их; не угадывай.'
-    : instructions;
+  const historyNote = options.historyOmitted
+    ? '\nСтарая часть переписки не передана в этот запуск. Опирайся на бриф, записанные шаги, последний отчёт и доступные сообщения. Не считай отсутствующие решения принятыми. Если существенных данных не хватает, запроси их; не угадывай.'
+    : '';
+  const haikuBackground = background && spec.provider === 'anthropic' && spec.id === BACKGROUND_MODEL_ID;
+  // The instructions always put the owner clock on the final line.
+  // Cache the substantive prefix, not the clock or compaction status.
+  const clockIndex = instructions.lastIndexOf('\nСейчас ');
+  const system = haikuBackground && clockIndex >= 0
+    ? [systemMessage(instructions.slice(0, clockIndex), spec.provider),
+      { role: 'system' as const, content: instructions.slice(clockIndex + 1) + historyNote }]
+    : systemMessage(instructions + historyNote, spec.provider);
 
-  const background = Boolean(worker) || options.background === true;
   const lm = model(role, user);
   return new ToolLoopAgent({
     model: background && spec.provider !== 'test' ? guardBackgroundModel(lm, spec, user.id) : lm,
     ...(background ? { maxRetries: 0 } : {}),
-    instructions: systemMessage(text, spec.provider),
+    // Keep the level constant within a run, so varying effort does not
+    // invalidate the same run's conversation cache from step to step.
+    ...(haikuBackground ? { providerOptions: { anthropic: {
+      thinking: { type: 'adaptive' },
+      effort: worker ? 'medium' : 'low',
+    } } } : {}),
+    instructions: system,
     tools,
     stopWhen: stepCountIs(worker ? config.HAMDAM_WORKER_STEPS : config.HAMDAM_MAX_STEPS),
     // The one place that decides whether a call waits for the owner's button.

@@ -10,6 +10,7 @@ export type ModelRole = 'main' | 'fast';
 export const providers = ['openai', 'anthropic', 'deepseek', 'custom'] as const;
 export type Provider = (typeof providers)[number] | 'test';
 export type ModelSpec = { provider: Provider; id: string };
+export const BACKGROUND_MODEL_ID = 'claude-haiku-5-5';
 
 let override: ((role: ModelRole) => LanguageModel) | undefined;
 
@@ -101,4 +102,16 @@ export function estimateTokens(value: unknown): number {
  */
 export function roleForPrompt(wanted: ModelRole, promptTokens: number): ModelRole {
   return wanted === 'fast' && promptTokens > config.HAMDAM_FAST_MAX_TOKENS ? 'main' : wanted;
+}
+
+
+/** Prefer the requested role, but only an already configured and priced
+ * background model may run. Never upgrade to an uncapped provider. */
+export function backgroundModelRole(wanted: ModelRole, user?: ModelChoice): ModelRole {
+  const other = wanted === 'main' ? 'fast' : 'main';
+  for (const role of [wanted, other] as const) {
+    const spec = modelSpec(role, user);
+    if (spec.provider === 'test' || (spec.provider === 'anthropic' && spec.id === BACKGROUND_MODEL_ID)) return role;
+  }
+  throw new Error('Фон остановлен: выбери прямой Claude Haiku 5.5 в настройках одной из моделей.');
 }

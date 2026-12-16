@@ -4,14 +4,13 @@ import { db, schema } from '../db/index.ts';
 import { ownerClock } from '../scheduler/time.ts';
 import { costOf } from './prices.ts';
 import { assertBackgroundPromptSize } from './backgroundContext.ts';
-import type { ModelSpec } from './model.ts';
+import { BACKGROUND_MODEL_ID as MODEL, type ModelSpec } from './model.ts';
 
 // Direct Anthropic Haiku 5.5: 1M input tokens, premium five-minute cache
 // writes $0.625/M, premium output $2.50/M. No paid provider-hosted tools.
 // Reserve the provider's full input ceiling, not a characters-per-token guess.
 export const MAX_OUTPUT_TOKENS = 2048;
 export const REQUEST_HOLD_MICROS = 625_000 + MAX_OUTPUT_TOKENS * 2.5;
-const MODEL = 'claude-haiku-5-5';
 const holds = schema.modelBudgetHolds;
 
 export class BackgroundBudgetError extends Error {}
