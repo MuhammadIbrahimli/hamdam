@@ -406,6 +406,7 @@ export const plugins = sqliteTable(
     token: text('token'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     bindingVersion: integer('binding_version').notNull().default(1),
+    githubRepositoryReads: integer('github_repository_reads', { mode: 'boolean' }).notNull().default(false),
     toolCount: integer('tool_count').notNull().default(0),
     lastError: text('last_error'),
     ...timestamps,

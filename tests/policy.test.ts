@@ -8,11 +8,13 @@ describe('approval policy', () => {
     expect(requiresApproval({ autoApprove: ['send_message'] }, 'send_message')).toBe(false);
   });
 
-  it('always asks about money and account security, whatever the settings say', () => {
-    const user = { autoApprove: ['payment', 'account_security'] };
+  it('always asks about money, account security and unclassified plugin calls, whatever the settings say', () => {
+    const user = { autoApprove: ['payment', 'account_security', 'plugin_write'] };
     expect(requiresApproval(user, 'payment')).toBe(true);
     expect(requiresApproval(user, 'account_security')).toBe(true);
     expect(relaxableKinds()).not.toContain('payment');
+    expect(requiresApproval(user, 'plugin_write')).toBe(true);
+    expect(relaxableKinds()).not.toContain('plugin_write');
   });
 });
 

@@ -3,6 +3,7 @@ import { createMCPClient } from '@ai-sdk/mcp';
 import { jsonSchema, tool } from 'ai';
 import type { Plugin, User } from '../db/schema.ts';
 import type { HamdamTool } from '../ai/tools/types.ts';
+import { githubMcpRestrictions, githubRepositoryReads, isAllowedRepositoryRead } from './permissions.ts';
 import { findPlugin, pluginToken, recordPluginCheck, userPlugins } from './store.ts';
 
 /** The little an MCP server must offer; tests pass a fake one. */
@@ -31,12 +32,12 @@ const realConnector: McpConnector = async (plugin, token) =>
     transport: {
       type: 'http',
       url: plugin.url,
-      headers: token ? { authorization: `Bearer ${token}` } : undefined,
+      headers: { ...githubMcpRestrictions(plugin), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       // A redirect could carry the key to another host.
       redirect: 'error',
     },
     name: 'hamdam',
-  } as any)) as unknown as McpConnection;
+  })) as unknown as McpConnection;
 
 let connector: McpConnector = realConnector;
 
@@ -95,10 +96,17 @@ function resultText(result: McpCallResult): string {
   return text || '(пустой ответ)';
 }
 
+function permittedTools(plugin: Plugin, tools: McpToolInfo[]): McpToolInfo[] {
+  if (githubRepositoryReads(plugin)) {
+    return tools.filter((tool) => isAllowedRepositoryRead(tool.name, tool.annotations?.readOnlyHint === true)).slice(0, MAX_TOOLS_PER_PLUGIN);
+  }
+  return tools.slice(0, MAX_TOOLS_PER_PLUGIN);
+}
+
 function entriesFor(plugin: Plugin, connection: McpConnection, tools: McpToolInfo[]): Record<string, HamdamTool> {
   const entries: Record<string, HamdamTool> = {};
-  for (const info of tools.slice(0, MAX_TOOLS_PER_PLUGIN)) {
-    const readOnly = info.annotations?.readOnlyHint === true;
+  const readOnly = githubRepositoryReads(plugin);
+  for (const info of permittedTools(plugin, tools)) {
     const label = info.annotations?.title ?? info.title ?? info.name;
     entries[toolNameFor(plugin, info.name)] = {
       tool: tool({
@@ -118,7 +126,7 @@ function entriesFor(plugin: Plugin, connection: McpConnection, tools: McpToolInf
       }),
       // A tool that may change something waits for the owner's button by default.
       action: readOnly ? undefined : 'plugin_write',
-      approvalReason: `Плагин «${plugin.name}», действие «${label}»`,
+      approvalReason: `Плагин «${plugin.name}», ${new URL(plugin.url).host}, инструмент «${info.name}» (${label}). Сервер может менять внешние данные.`,
       // The call's arguments leave this computer: they are checked for his secrets first.
       outbound: (input: unknown) => JSON.stringify(input ?? {}),
     };
@@ -147,7 +155,7 @@ export async function loadPluginTools(user: Pick<User, 'id'>, now = Date.now()):
         const { tools } = await withTimeout(connection.listTools(), CONNECT_TIMEOUT_MS);
         if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return;
         Object.assign(next.entries, entriesFor(plugin, connection, tools));
-        recordPluginCheck(plugin.id, { toolCount: tools.length });
+        recordPluginCheck(plugin.id, { toolCount: permittedTools(plugin, tools).length });
       } catch (error) {
         if (currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) recordPluginCheck(plugin.id, { error: error instanceof Error ? error.message : 'не удалось подключиться' });
       }
@@ -185,7 +193,7 @@ export async function checkPlugin(plugin: Plugin): Promise<{ toolCount: number }
     if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return { error: MCP_REVOKED };
     const { tools } = await withTimeout(connection.listTools(), CONNECT_TIMEOUT_MS);
     if (!currentBinding(plugin.userId, plugin.id, plugin.bindingVersion)) return { error: MCP_REVOKED };
-    const result = { toolCount: tools.length };
+    const result = { toolCount: permittedTools(plugin, tools).length };
     recordPluginCheck(plugin.id, result);
     return result;
   } catch (error) {

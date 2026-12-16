@@ -1,3 +1,4 @@
+import { GITHUB_MCP, GITHUB_REPOSITORY_PRESET } from './permissions.ts';
 import type { IconName } from '../web/views/icons.tsx';
 /**
  * What the plugins page offers. Google ones use the app's own Google sign-in;
@@ -59,12 +60,24 @@ export const catalog: CatalogEntry[] = [
     icon: 'code',
     name: 'GitHub',
     category: 'dev',
-    description: 'Репозитории, задачи и пул-реквесты через официальный MCP-сервер GitHub.',
+    description: 'Официальное подключение GitHub. Каждый вызов требует твоего подтверждения.',
     kind: 'mcp',
-    url: 'https://api.githubcopilot.com/mcp/',
+    url: GITHUB_MCP,
     tokenLabel: 'GitHub токен',
     tokenRequired: true,
     tokenHelp: 'Создай fine-grained токен в GitHub: Settings → Developer settings → Personal access tokens. Дай доступ только к нужным репозиториям.',
+  },
+  {
+    id: GITHUB_REPOSITORY_PRESET,
+    icon: 'code',
+    name: 'GitHub: только чтение кода',
+    category: 'dev',
+    description: 'Разрешает без отдельной кнопки читать файлы, ветки, теги и коммиты. Запись в этом подключении недоступна.',
+    kind: 'mcp',
+    url: GITHUB_MCP,
+    tokenLabel: 'GitHub токен только для чтения',
+    tokenRequired: true,
+    tokenHelp: 'Создай fine-grained токен только для нужных репозиториев: Contents — Read-only. Права на запись не нужны.',
   },
   {
     id: 'linear',

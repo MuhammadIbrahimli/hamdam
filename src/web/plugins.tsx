@@ -4,6 +4,7 @@ import { googleReady } from '../google/oauth.ts';
 import { connectedPluginCount, googleState } from '../plugins/status.ts';
 import { catalog, categories, findEntry, type CatalogEntry } from '../plugins/catalog.ts';
 import { checkPlugin, forgetPluginTools } from '../plugins/mcp.ts';
+import { GITHUB_REPOSITORY_PRESET, githubRepositoryReads } from '../plugins/permissions.ts';
 import { addPlugin, findPlugin, pluginUrlProblem, removePlugin, setPluginEnabled, userPlugins } from '../plugins/store.ts';
 import { vaultReady } from '../vault/crypto.ts';
 import { registerModule, type Env } from './app.tsx';
@@ -90,15 +91,15 @@ function CatalogRow(props: { user: User; entry: CatalogEntry; added?: Plugin }) 
 function PluginsPage(props: { user: User; error?: string; ok?: string }) {
   const user = props.user;
   const plugins = userPlugins(user.id);
-  const presetOf = (p: Plugin) => catalog.find((e) => e.kind === 'mcp' && (e.id === p.slug || e.url === p.url));
+  const presetOf = (p: Plugin) => catalog.find((e) => e.kind === 'mcp' && e.url === p.url && (e.id === GITHUB_REPOSITORY_PRESET) === githubRepositoryReads(p));
   const own = plugins.filter((p) => !presetOf(p));
   const count = connectedPluginCount(user);
   return (
     <Layout title="Плагины" user={user} active="plugins">
       <h1>Плагины</h1>
       <p class="muted">
-        Подключено: {count}. Плагин даёт мне новые умения. Всё, что плагин может изменить, я делаю только после твоей кнопки; читаю без
-        вопросов.
+        Подключено: {count}. Внешние MCP-плагины требуют подтверждения каждого вызова. Исключение: выбранное тобой подключение
+        GitHub «только чтение кода» для файлов, веток, тегов и коммитов.
       </p>
       {props.error && <p class="error">{props.error}</p>}
       {props.ok && <p class="ok">{props.ok}</p>}
@@ -179,9 +180,10 @@ const pluginsModule = (app: Hono<Env>) => {
     const form = await c.req.parseBody();
     const preset = findEntry(String(form.preset ?? ''));
     const token = String(form.token ?? '').trim();
+    const repositoryReads = preset?.id === GITHUB_REPOSITORY_PRESET;
     const input =
       preset?.kind === 'mcp'
-        ? { name: preset.name, url: preset.url, token, slug: preset.id }
+        ? { name: preset.name, url: preset.url, token, slug: preset.id, githubRepositoryReads: repositoryReads }
         : { name: String(form.name ?? '').trim(), url: String(form.url ?? '').trim(), token };
     const fail = (error: string) => c.html(<PluginsPage user={user} error={error} />, 422);
     if (!input.name) return fail('Нужно название.');
@@ -189,7 +191,7 @@ const pluginsModule = (app: Hono<Env>) => {
     if (problem) return fail(problem);
     if (preset?.kind === 'mcp' && preset.tokenRequired && !token) return fail(`Для ${preset.name} нужен ключ.`);
     if (token && !vaultReady()) return fail('Сначала включи хранилище на странице «Сайты и логины»: ключ хранится там, зашифрованным.');
-    if (userPlugins(user.id).some((p) => p.url === input.url)) return fail('Этот сервер уже добавлен.');
+    if (userPlugins(user.id).some((p) => p.url === input.url && githubRepositoryReads(p) === repositoryReads)) return fail('Этот сервер уже добавлен.');
     const plugin = addPlugin(user.id, input);
     await forgetPluginTools(user.id);
     const result = await checkPlugin(plugin);

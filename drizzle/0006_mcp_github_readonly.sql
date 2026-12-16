@@ -1,0 +1,1 @@
+ALTER TABLE `plugins` ADD `github_repository_reads` integer DEFAULT false NOT NULL;
