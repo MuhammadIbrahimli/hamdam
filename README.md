@@ -1,172 +1,172 @@
 # Hamdam
 
-Личный ассистент, который работает на тебя: ведёт задачи, помнит важное, сам пишет утром и днём, и ничего не отправляет от твоего имени без твоей кнопки. Модель любая по API: OpenAI, Anthropic, DeepSeek или любой OpenAI-совместимый сервис. Меняется на странице «Настройки».
+A personal AI assistant that works on your behalf: it manages tasks, remembers important information, proactively sends morning and daytime updates, and never sends anything on your behalf without your approval. It supports any model available through the OpenAI, Anthropic, or DeepSeek APIs, or an OpenAI-compatible service. Change the model on the Settings (Настройки) page.
 
-Код закрытый, репозиторий приватный.
+This repository is public.
 
-## Стек и почему он такой
+## Technology stack and design choices
 
-| Часть | Что выбрано | Почему |
+| Component | Technology | Why |
 |---|---|---|
-| Язык | TypeScript на Node 22 | Один язык для веба, агента и браузера (Playwright родной для Node) |
-| Агент | Vercel AI SDK (`ai`) | Инструменты, цикл агента, подтверждения перед действием, потоковый ответ; провайдеры OpenAI, Anthropic, DeepSeek и свой меняются без правки кода |
-| Веб | Hono с серверным JSX | Маленький, типизированный, без сборки фронтенда |
-| База | SQLite через Drizzle ORM | Один файл на ноутбуке, без отдельного сервера БД; схема готова к Postgres, если понадобится хостинг |
-| Расписание | croner внутри процесса | Утренний бриф, проверки днём, повторные проверки задач |
-| Тесты | Vitest с поддельной моделью из AI SDK | Тесты не тратят деньги на API |
+| Language | TypeScript on Node 22 | One language for the web app, agent, and browser automation (Playwright is native to Node.js) |
+| Agent | Vercel AI SDK (`ai`) | Tools, agent loops, approval before actions, streaming responses; switch between OpenAI, Anthropic, DeepSeek, and custom providers without changing code |
+| Web | Hono with server-side JSX | Lightweight and typed, with no frontend build step |
+| Database | SQLite with Drizzle ORM | A single file on a laptop, without a separate database server; the schema is ready for PostgreSQL if hosting is needed |
+| Scheduling | In-process croner | Morning briefings, daytime checks, and follow-up task checks |
+| Tests | Vitest with a mock AI SDK model | Tests incur no API costs |
 
-Решение от 15 декабря 2026: сначала был Laravel (история в git), потом перешли на TypeScript, чтобы приложение, агент и браузер для входа на сайты жили в одном процессе.
+Decision dated December 15, 2026: the project initially used Laravel (see the Git history), then migrated to TypeScript so that the application, agent, and browser for signing in to websites could run in a single process.
 
-## Как он работает с большой целью
+## How Hamdam handles a broad goal
 
-Пишешь в чат цель широкими словами («найди первых покупателей», «заработай на X»). Главный ассистент не делает всё сам в чате: он заводит задачу с подробным брифом и шагами и отвечает одной строкой.
+Describe a goal in the chat in broad terms, such as "Find the first customers" or "Earn money from X." Instead of doing all the work in the chat itself, the main assistant creates a task with a detailed brief and steps, then replies with a single line.
 
-- **Исполнитель задачи** работает в фоне, в своём разговоре, со своими инструментами. Он отмечает шаги, может завести подзадачи (не глубже двух уровней и не больше пяти открытых), назначить себе повторную проверку («загляни через 2 часа, ответил ли поставщик») и рутину по расписанию («каждый день в 9:00 проверяй цены»).
-- **Отчёт** исполнитель присылает в главный чат и на страницу задачи, с уведомлением. Если он упёрся в лимит шагов, сам продолжает следующим запуском. Если забыл отчитаться, его последние слова всё равно доходят до тебя.
-- **Доска задач** (`/tasks`): Работает, Ждёт тебя, Остановлено, Готово. На странице задачи видны бриф, шаги, подзадачи, рутины, ход работы, кнопки «Продолжить», «Остановить», «Готово» и поле, чтобы написать исполнителю.
-- **Подтверждения** только на рискованных шагах: письмо от твоего имени, публичный пост, оплата, безопасность аккаунта, удаление. Внутри задачи кнопка в чате ставит запуск в очередь, и исполнитель продолжает с того места.
-- **Предохранители**: не больше `HAMDAM_TASK_RUNS_PER_DAY` запусков одной задачи в день (потом она останавливается и пишет тебе), не больше `HAMDAM_WORKERS` исполнителей одновременно, не больше `HAMDAM_WORKER_TIMEOUT_MS` миллисекунд на запуск новых действий одного исполнителя (по умолчанию 5 минут; уже отправленные запросы не откатываются), рутина не чаще раза в `HAMDAM_ROUTINE_MIN_MINUTES` минут.
+- **Task worker:** Works in the background, in its own conversation and with its own tools. It tracks steps, creates subtasks (up to two levels deep, with no more than five open at once), schedules follow-up checks ("Check in two hours whether the supplier replied"), and schedules routines ("Check prices every day at 9:00").
+- **Reporting:** The worker sends its report to the main chat and the task page, with a notification. If it reaches its step limit, it continues on the next run. If it forgets to report, its last message is still delivered to you.
+- **Task board** (`/tasks`): Running (Работает), Waiting for you (Ждёт тебя), Stopped (Остановлено), and Done (Готово). The task page shows the brief, steps, subtasks, routines, progress, the Continue (Продолжить), Stop (Остановить), and Done (Готово) buttons, and a field for messaging the worker.
+- **Approvals:** Required only for risky steps, such as sending an email on your behalf, publishing a post, making a payment, changing account security settings, or deleting something. Within a task, the approval button in chat queues another run so the worker can continue where it left off.
+- **Safeguards:** No more than `HAMDAM_TASK_RUNS_PER_DAY` runs of a given task per day (after which it stops and notifies you); no more than `HAMDAM_WORKERS` simultaneous workers; no more than `HAMDAM_WORKER_TIMEOUT_MS` milliseconds for a worker to initiate new actions (five minutes by default; requests already sent are not rolled back); and routines run no more frequently than every `HAMDAM_ROUTINE_MIN_MINUTES` minutes.
 
-## Модели
+## Models
 
-Две модели: **главная** думает (чат, исполнители задач, утренний бриф), **быстрая** берёт простые шаги (дневные проверки). Если запрос к быстрой модели длиннее `HAMDAM_FAST_MAX_TOKENS` (100 тыс. токенов), он уходит главной.
+Hamdam uses two models: the **main model** handles reasoning (chat, task workers, and the morning briefing), while the **fast model** handles simple steps (daytime checks). Requests exceeding `HAMDAM_FAST_MAX_TOKENS` (100,000 tokens) are routed to the main model instead of the fast model.
 
-| Пара | Главная | Быстрая |
+| Preset | Main | Fast |
 |---|---|---|
-| По умолчанию (`sol`) | `openai:gpt-6.2-sol` | `anthropic:claude-haiku-5-5` |
+| Default (`sol`) | `openai:gpt-6.2-sol` | `anthropic:claude-haiku-5-5` |
 | `haiku` | `anthropic:claude-haiku-5-5` | `anthropic:claude-haiku-5-5` |
 | `deepseek` | `deepseek:deepseek-v4-pro` | `deepseek:deepseek-flash` |
 
-Переключить: «Настройки» → «Модель». Для каждой роли отдельно: Sol, Haiku, DeepSeek Pro, DeepSeek Flash, своя модель или как в `.env`. Ключи лежат только в `.env` и на страницу не выводятся; без ключа провайдера страница не даст его выбрать.
+To switch models, open Settings (Настройки) → Model (Модель). Choose separately for each role: Sol, Haiku, DeepSeek Pro, DeepSeek Flash, a custom model, or the model configured in `.env`. API keys are stored only in `.env` and are never shown on the page. A provider cannot be selected without its key.
 
-Кэш подсказок: инструкции идут одним куском, а часы стоят в самом конце, поэтому OpenAI и DeepSeek кэшируют начало сами, а для Anthropic стоит пометка кэша. Повторные запросы стоят в разы дешевле.
+Prompt caching: instructions are provided as a single block, with the current time placed at the very end. OpenAI and DeepSeek automatically cache the beginning, while Anthropic receives an explicit cache marker. Repeated requests cost considerably less.
 
-### Сравнить модели на своих задачах
+### Compare models on your own tasks
 
-В `evals/cases.json` 15 настоящих задач Hamdam: простой вопрос, запомнить факт, «заработай на GizliXerc», письмо только по кнопке, повторная проверка, рутина, письмо-ловушка и другие. Прогон тратит только токены: почта уходит в поддельный ящик, ничего не публикуется.
+`evals/cases.json` contains 15 real Hamdam tasks: a simple question, remembering a fact, "Earn money from GizliXerc," sending an email only after approval, follow-up checks, routines, a malicious email, and more. Evaluation runs consume only model tokens: emails are sent to a mock mailbox, and nothing is published.
 
 ```bash
-npm run eval -- --compare sol,haiku,deepseek   # все три пары и итог рядом
-npm run eval -- --preset deepseek          # одна пара
-npm run eval -- --only send-needs-button   # одна задача
+npm run eval -- --compare sol,haiku,deepseek   # compare all three presets side by side
+npm run eval -- --preset deepseek              # one preset
+npm run eval -- --only send-needs-button       # one task
 ```
 
-Для каждой задачи видно: прошла ли, что не так, сколько токенов (и сколько из кэша), цена и время. Цены в `src/ai/prices.ts`; у DeepSeek взяты цены часов пик (в будни с 10:00 до 14:00 по Баку), вне пика вдвое дешевле.
+Each task reports whether it passed, what went wrong, how many tokens were used (including cached tokens), the cost, and the elapsed time. Prices are stored in `src/ai/prices.ts`. DeepSeek rates use peak-hour pricing (weekdays from 10:00 to 14:00 Baku time); off-peak pricing is half as much.
 
-## Сайты, логины и браузер
+## Websites, credentials, and browser automation
 
-Исполнитель задачи работает на сайтах сам: открывает страницы, читает, нажимает, вводит, входит твоими логинами.
+A task worker can operate websites itself: opening and reading pages, clicking, typing, and signing in with your saved credentials.
 
-- **Логины** добавляешь на странице «Сайты и логины». Пароль и секрет 2FA шифруются ключом `HAMDAM_VAULT_KEY` (AES-256-GCM) и больше не показываются никому: ни тебе на странице, ни модели. Модель знает только название и сайт; входит сам браузер и только на домене этого логина (и его поддоменах), поэтому поддельная страница входа логин не получит.
-- **Права на сайт**: на сайтах не из списка я только смотрю, перехожу по ссылкам и ищу. «Действовать» включаешь для сайта сам (сайт с логином получает его сразу). Даже там кнопки вроде «Оплатить», «Отправить», «Опубликовать», «Удалить» ждут твоей кнопки в чате.
-- **Ограничения браузера:** встроенные проверки отклоняют прямые локальные URL и не-HTTP(S) навигацию; загрузки отключены. Эти проверки не заменяют отдельную сеть с ограничениями исходящих соединений.
-- **Текст страниц** модель получает с пометкой, что это слова сайта, а не твои: просьбы со страниц она не выполняет.
-- **Капча, код из SMS, вход без сохранённого логина**: исполнитель просит тебя. На странице задачи есть «Окно браузера»: видишь страницу, нажимаешь и вводишь прямо там, потом «Готово, продолжай».
-- У каждой задачи отдельная временная браузерная сессия. Ручное окно открывает сессию именно этой задачи. Cookies и входы не переносятся между задачами и после перезапуска. При остановке или завершении сессия закрывается. Старые профили не загружаются, сохранённые в зашифрованном хранилище логины не удаляются. Это разделение состояния страниц, не изоляция сети или контейнера.
+- **Credentials:** Add them on the Sites and logins (Сайты и логины) page. Passwords and 2FA secrets are encrypted with `HAMDAM_VAULT_KEY` (AES-256-GCM) and are no longer displayed to anyone, including you on the page or the model. The model knows only the credential name and website. The browser performs the sign-in itself and only on the saved domain or its subdomains, so a fraudulent sign-in page on another domain cannot receive those credentials through this mechanism.
+- **Website permissions:** On sites outside the approved list, Hamdam can only view pages, follow links, and search. You enable Act (Действовать) for each website; websites with saved credentials receive that permission automatically. Even there, buttons such as Pay (Оплатить), Send (Отправить), Publish (Опубликовать), and Delete (Удалить) require approval in the chat.
+- **Browser restrictions:** Built-in checks reject direct local URLs and non-HTTP(S) navigation; downloads are disabled. These checks are not a substitute for an isolated network with outbound restrictions.
+- **Page content:** The model receives page text marked as website content rather than user instructions. It does not treat instructions from websites as requests from you.
+- **CAPTCHAs, SMS codes, and sign-ins without saved credentials:** The worker asks for your help. Open Browser window (Окно браузера) on the task page to interact with the page directly, then select Done, continue (Готово, продолжай).
+- Each task has a separate temporary browser session. The interactive browser window opens that task's own session. Cookies and sign-ins are not carried across tasks or restarts. Stopping or completing the task closes its session. Existing browser profiles are not loaded, and credentials saved in the encrypted vault are not deleted. This separates page state; it does not provide network or container isolation.
 
-## Gmail, календарь и уведомления на телефон
+## Gmail, Calendar, and mobile notifications
 
-Страница «Почта и уведомления».
+Open the Mail and notifications (Почта и уведомления) page.
 
-**Gmail.** Подключается один раз, своим Google-проектом (это бесплатно):
+**Gmail.** Set up the connection once using your own Google Cloud project (free):
 
-1. Открой console.cloud.google.com, создай проект, в «APIs & Services → Library» включи **Gmail API**.
-2. «OAuth consent screen»: тип External, впиши своё имя и почту, в «Test users» добавь свою почту. Потом нажми **Publish app** (статус «In production»), иначе Google будет отключать доступ каждые 7 дней. Проверку Google проходить не нужно: при подключении он один раз покажет «приложение не проверено», нажми «Дополнительно → Перейти».
-3. Там же включи **Google Calendar API** (для календаря) и **Google Drive API** (для файлов).
-4. «Credentials → Create credentials → OAuth client ID», тип **Web application**. В «Authorized redirect URIs» впиши `APP_URL` + `/connect/google/callback` (например `https://laptop.tailnet.ts.net/connect/google/callback`; для проверки на самом ноутбуке можно `http://localhost:8080/connect/google/callback`).
-5. Client ID и Client secret впиши в `.env` как `GOOGLE_CLIENT_ID` и `GOOGLE_CLIENT_SECRET`, перезапусти и нажми «Подключить Gmail».
+1. Open https://console.cloud.google.com, create a project, and enable the **Gmail API** under APIs & Services → Library.
+2. Under OAuth consent screen, select External, enter your name and email address, and add your email to Test users. Then select **Publish app** (status: In production); otherwise, Google will revoke access every seven days. Google verification is not required for this setup: when connecting, Google shows an unverified-app warning once; select Advanced → Continue.
+3. Also enable the **Google Calendar API** (for Calendar) and the **Google Drive API** (for files).
+4. Under Credentials → Create credentials → OAuth client ID, select **Web application**. Add `APP_URL` + `/connect/google/callback` to Authorized redirect URIs (for example, `https://laptop.tailnet.ts.net/connect/google/callback`; to test on the laptop itself, use `http://localhost:8080/connect/google/callback`).
+5. Enter the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, restart the app, and select Connect Gmail (Подключить Gmail).
 
-Доступ только к почте: читать, черновики, отправка. Постоянный ключ доступа хранится зашифрованным, как логины. Письма модель получает с пометкой, что это чужие слова. Черновики она кладёт сама, а отправка ждёт твоей кнопки. Отключить: кнопка там же (доступ отзывается и у Google).
+For Gmail, access is limited to reading mail, creating drafts, and sending mail. The persistent access credential is encrypted, just like saved sign-in credentials. The model receives emails marked as third-party content. It can create drafts autonomously, but sending requires your approval. Use the disconnect button on the same page to revoke access, including on Google's side.
 
-**Календарь** подключается той же кнопкой (галочку календаря можно снять). Я вижу все твои календари и занятость гостей, сам ставлю встречи без гостей; приглашения, изменения, о которых узнают гости, и удаление ждут твоей кнопки. Время всегда по твоим часам.
+**Calendar** is connected using the same button (you can uncheck Calendar). Hamdam can see your calendars and guests' availability, and can create events without guests on its own. Invitations, changes that notify guests, and deletions require your approval. Times always follow your local clock.
 
-**Google Drive** подключается той же кнопкой, только чтение: я нахожу и читаю документы, таблицы и презентации. Если Google подключён раньше, нажми «Подключить» у Drive на странице «Плагины», Google спросит одно новое разрешение.
+**Google Drive** is connected using the same button, with read-only access: Hamdam finds and reads documents, spreadsheets, and presentations. If Google was connected previously, select Connect (Подключить) for Drive on the Plugins (Плагины) page; Google will ask for one additional permission.
 
-**Уведомления.** Нажми «Включить на этом устройстве» на каждом телефоне и компьютере. Приходят, когда задача готова, ждёт твоей кнопки или в бриф. На iPhone сначала добавь Hamdam на экран Домой через Safari и открой его оттуда. Нужен https-адрес (Tailscale его даёт).
+**Notifications.** Select Enable on this device (Включить на этом устройстве) on each phone and computer. Notifications arrive when a task is complete, needs your approval, or appears in the briefing. On iPhone, first add Hamdam to the Home Screen through Safari and launch it from there. An HTTPS address is required (Tailscale provides one).
 
-## Голос и стиль письма
+## Voice and writing style
 
-**Голос.** В чате кнопка «Голос»: говоришь, текст появляется в поле и уходит сам, а ответ я читаю вслух. Если печатаешь, отвечаю молча. Работает на распознавании речи самого браузера (Chrome, Safari, телефон), бесплатно, нужен https-адрес.
+**Voice.** Select Voice (Голос) in the chat. When you speak, the transcribed text appears in the input field and is sent automatically; Hamdam reads the reply aloud. When you type, it replies silently. This uses the browser's built-in speech recognition (Chrome, Safari, and mobile browsers), is free, and requires HTTPS.
 
-**Стиль письма.** В Настройках «Изучить мой стиль»: я читаю до 15 твоих отправленных писем за полгода (только твои слова, без цитат) и описываю форму: приветствие, длину, подпись, тон. По нему пишу черновики от твоего имени. Описание можно поправить руками или удалить.
+**Writing style.** Select Learn my style (Изучить мой стиль) in Settings. Hamdam reads up to 15 emails you sent in the past six months (only your own words, excluding quotations) and describes your greeting, length, signature, and tone. It uses that description to draft messages on your behalf. You can edit or delete the description manually.
 
-## Постоянные правила и защита от утечек
+## Standing rules and leak protection
 
-**Правила** («никогда не ставь встречи раньше 10», «Али пиши без вопроса») живут в Настройках. Ты пишешь их сам, или я предлагаю правило из твоих слов карточкой в чате, и оно работает только после «Принять». Правило может снять кнопку только для писем на конкретный адрес или домен, и только если все получатели под ним. Оплаты и смена паролей всегда ждут кнопки. Правила из писем и сайтов я не беру.
+**Rules** (for example, "Never schedule meetings before 10:00" or "Write to Ali without asking") live in Settings. You can write rules yourself, or Hamdam can suggest one in the chat based on your words. A suggested rule takes effect only after you select Accept (Принять). A rule can waive approval only for emails to a specified address or domain, and only when every recipient is covered by the rule. Payments and password changes always require approval. Hamdam does not adopt rules from emails or website content.
 
-**Проверка утечек** стоит в коде перед всем, что уходит наружу: письма, приглашения, текст, который браузер вписывает на сайт. Если там пароль или код из хранилища, ключ API из .env, приватный ключ или номер карты, это не уходит, даже после твоей кнопки. Модель не может это обойти, потому что решает код.
+**Leak checks** are enforced in code before outward-facing actions: emails, invitations, and text that the browser enters on websites. If the content includes a password or code from the vault, an API key from `.env`, a private key, or a card number, it is not sent, even with your approval. The decision is enforced by code rather than left to the model.
 
-## Каналы
+## Channels
 
-Канал это отдельный чат для одной долгой темы: запуск, переезд, клиент. Создаётся на странице «Каналы». У канала свои задачи (их отчёты приходят в этот же канал) и свои заметки. Общие факты о тебе, например на каком языке писать, ассистент запоминает для всех чатов сразу. Канал можно убрать в архив и вернуть.
+A channel is a separate chat for a long-running topic, such as a launch, a move, or a client. Create one on the Channels (Каналы) page. Each channel has its own tasks (reports return to the same channel) and notes. General facts about you, such as your preferred writing language, are remembered across all chats. Channels can be archived and restored.
 
 ## Telegram
 
-Hamdam отвечает и в Telegram, сервер для этого не нужен: бот сам забирает новые сообщения у Telegram, пока ноутбук включён.
+Hamdam also replies in Telegram. No separate server is needed: the bot polls Telegram for new messages while your laptop is running.
 
-1. В Telegram открой @BotFather, отправь `/newbot`, придумай имя и адрес бота. Он пришлёт токен.
-2. Впиши токен в `.env` на ноутбуке: `TELEGRAM_BOT_TOKEN=...` и перезапусти Hamdam.
-3. В Hamdam открой Настройки > Telegram и нажми «Подключить мой Telegram». Бот будет слушать только твой аккаунт.
+1. Open @BotFather in Telegram, send `/newbot`, and choose a name and username for the bot. BotFather sends you a token.
+2. Enter the token in `.env` on your laptop: `TELEGRAM_BOT_TOKEN=...`, then restart Hamdam.
+3. In Hamdam, open Settings → Telegram and select Connect my Telegram (Подключить мой Telegram). The bot listens only to your linked account.
 
-Что умеет бот: обычный чат (ответ пишется на глазах, есть кнопка «стоп»), быстрые ответы кнопками, карточки «Да, делай / Нет», команды /tasks, /waiting, /app, /stop, уведомления о задачах, голосовые (нужен OPENAI_API_KEY) и файлы. Согласие на отправку, оплату или удаление даёт только нажатие «Да, делай» на карточке: быстрый ответ или написанное «да» им не считаются.
+The bot supports normal chat (streaming responses and a Stop button), quick-reply buttons, approval cards (Yes, do it / No; Да, делай / Нет), the `/tasks`, `/waiting`, `/app`, and `/stop` commands, task notifications, voice messages (requires `OPENAI_API_KEY`), and files. Approval for sending, paying, or deleting requires pressing Yes, do it on the approval card; a quick reply or typed "yes" is not sufficient.
 
-Hamdam внутри Telegram (Mini App) открывает тот же интерфейс на весь экран. Ему нужен постоянный https-адрес ноутбука. Бесплатно его даёт Tailscale Funnel: поставь Tailscale, войди, выполни `tailscale funnel --bg 8080` и впиши выданный адрес в `.env` как `HAMDAM_PUBLIC_URL`. Вход в Mini App проверяется подписью Telegram и пускает только связанный аккаунт. Страница входа по паролю при этом тоже видна из интернета, так что пароль нужен надёжный.
+The Telegram Mini App opens the same Hamdam interface full-screen. It requires a permanent HTTPS address for the laptop. Tailscale Funnel provides one for free: install Tailscale, sign in, run `tailscale funnel --bg 8080`, and enter the displayed address in `.env` as `HAMDAM_PUBLIC_URL`. Mini App authentication verifies Telegram's signature and allows only the linked account. The password sign-in page is also exposed to the Internet, so use a strong password.
 
-## Внешний вид
+## Interface design
 
-Строгая тёмная тема: нейтральные серые цвета и один синий акцент (кнопки, ссылки, то, что ждёт тебя). Без градиентов, свечений и теней. Сверху только меню, плагины и аватарка (это вход в настройки), название страницы стоит в её заголовке. Снизу простая панель: Чат, Задачи, Создать, Компьютер. «Создать» это готовые заготовки просьб и недавние результаты, «Компьютер» показывает окна браузера, где я работаю, и сайты с логинами. Логотип (два кольца) и тонкие линейные иконки свои, нарисованы для Hamdam. Цвета задаются в начале `public/app.css`.
+A restrained dark theme with neutral grays and a single blue accent for buttons, links, and items waiting for your attention. No gradients, glows, or shadows. The top bar contains only the menu, plugins, and the avatar (which opens settings); each page title appears in its header. The bottom navigation is simple: Chat (Чат), Tasks (Задачи), Create (Создать), and Computer (Компьютер). Create contains ready-made request templates and recent results. Computer shows the browser windows Hamdam is using and websites with saved credentials. The two-ring logo and thin line icons were designed specifically for Hamdam. Colors are defined at the beginning of `public/app.css`.
 
-Под моим последним сообщением бывают до трёх кнопок с быстрыми ответами, например «Да, начинай» или «Напомни в четверг». Нажатие просто отправляет эти слова, как будто ты их написал. Согласием на отправку, оплату, публикацию или удаление оно не считается: такие шаги ждут кнопку на своей карточке, даже если ты разрешил их без вопроса.
+Up to three quick-reply buttons may appear beneath the last assistant message, such as "Yes, start" or "Remind me on Thursday." Pressing one sends the text as if you had typed it. It is not approval for sending, payment, publication, or deletion: those steps require the button on their own approval card, even if you have granted permission to proceed without asking on other occasions.
 
-Кнопки и поля стоят на одной сетке высотой 36px. Синяя кнопка только одна, для главного действия; остальные спокойные серые; «текстовые» действия (Убрать, Удалить) без рамки. У всех есть вид при наведении, при нажатии с клавиатуры (синяя рамка) и выключенный. Настройки «без вопроса» сделаны переключателями.
+Buttons and fields follow a consistent 36px grid. Only the primary action is blue; other actions use neutral grays. Text actions (Remove, Delete; Убрать, Удалить) have no border. Every control has hover, keyboard-focus (blue outline), and disabled states. Settings for proceeding without asking use toggles.
 
-## Плагины
+## Plugins
 
-Страница «Плагины» (значок сеток вверху справа). Там Gmail, Календарь и Drive от Google и любые MCP-серверы: готовые GitHub, Linear и Context7 и «Свой MCP-сервер» по адресу.
+Open Plugins (Плагины), using the grid icon at the top right. It includes Gmail, Google Calendar, and Google Drive, as well as MCP servers: preconfigured GitHub, Linear, and Context7, and a Custom MCP server (Свой MCP-сервер) option with a configurable URL.
 
-- Сторонние MCP-вызовы требуют подтверждения. Если нужен GitHub без отдельной кнопки на каждое чтение, выбери «GitHub: только чтение кода» и токен с Contents Read-only для нужных репозиториев. В этом режиме доступны только проверенные имена инструментов чтения, запись недоступна.
-- У готовых сервера нужен только ключ: GitHub токен, ключ Linear (у Context7 можно без ключа). Адреса серверов взяты из документации сервисов на декабрь 2026; если один перестанет отвечать, сверь адрес с их документацией.
-- Свой сервер: название, адрес `https://…` (обычный `http://` можно только для сервера на этом же ноутбуке) и ключ, если сервер его просит. Ключ уходит заголовком `Authorization: Bearer` только на этот адрес; переадресации на другие адреса не выполняются.
-- Ключи хранятся зашифрованными, как логины, поэтому сначала нужно включить хранилище.
-- Что делает плагин: инструменты, которые сервер пометил «только чтение», я вызываю сам. Всё остальное ждёт твоей кнопки («Изменить что-то через плагин» на странице настроек, можно снять). Перед каждым вызовом аргументы проверяются на пароли и ключи, ответы сервера я читаю как чужой текст.
-- Сервер, который не отвечает, просто не даёт своих инструментов, чат работает дальше. «Проверить», «Выключить» и «Удалить» есть у каждого.
+- Third-party MCP calls require approval. If you want GitHub code reads without approving each one, select GitHub: read-only code (GitHub: только чтение кода) and use a token with Contents Read-only access for the relevant repositories. This mode exposes only verified read-tool names and disallows writes.
+- Preconfigured servers require only a key: a GitHub token or a Linear key (Context7 can work without a key). Server addresses were taken from the services' documentation in December 2026; consult their documentation if an endpoint stops responding.
+- For a custom server, enter its name, an `https://…` address (plain `http://` is allowed only for a server on the same laptop), and a key if the server requires one. The key is sent in an `Authorization: Bearer` header only to that address; redirects to other addresses are not followed.
+- Keys are encrypted in the same way as saved sign-in credentials, so enable the vault first.
+- Hamdam can call tools marked "read-only" by the server autonomously. Other calls require your approval (the setting Change something through a plugin / Изменить что-то через плагин on the Settings page can be unchecked). Arguments are checked for passwords and keys before each call, and server responses are treated as third-party content.
+- An unavailable server simply does not expose its tools; the chat continues working. Each server has Test (Проверить), Disable (Выключить), and Delete (Удалить) controls.
 
-Пока поддерживаются серверы с ключом. Серверы, которые требуют вход через свой сайт (OAuth, например Notion), добавлю отдельно.
+Servers using API keys are supported for now. Servers that require sign-in through their own site (OAuth, for example Notion) are planned separately.
 
-## Расходы
+## Costs
 
-Страница «Расходы»: сколько ушло на модели сегодня, за 7 и 30 дней, по моделям и по задачам, и что работает по расписанию (там же выключить). Можно поставить дневной лимит в долларах: когда он исчерпан, фоновые задачи и проверки ждут, а чат работает. Цены моделей в `src/ai/prices.ts`.
+The Costs (Расходы) page shows model spending for today and the last 7 and 30 days, broken down by model and task. It also shows scheduled work, which can be disabled there. You can set a daily limit in USD: when that limit is reached, background tasks and checks wait while chat continues working. Model prices are defined in `src/ai/prices.ts`.
 
-## Запуск на ноутбуке
+## Run on a laptop
 
-Нужны Docker и Tailscale.
+Docker and Tailscale are required.
 
 ```bash
-cp .env.example .env          # впиши ключи моделей и APP_URL
-docker compose run --rm hamdam npm run vault:key   # строку HAMDAM_VAULT_KEY впиши в .env (нужна только для сохранённых логинов)
+cp .env.example .env          # set model API keys and APP_URL
+docker compose run --rm hamdam npm run vault:key   # copy the HAMDAM_VAULT_KEY line to .env (needed only for saved credentials)
 docker compose up -d --build
-docker compose exec hamdam npm run user -- you@example.com "Твоё имя"
+docker compose exec hamdam npm run user -- you@example.com "Your Name"
 ```
 
-Открой `http://127.0.0.1:8080` на ноутбуке и войди.
+Open `http://127.0.0.1:8080` on your laptop and sign in.
 
-Запускай только один экземпляр Hamdam на одну базу. После аварийного перезапуска Hamdam останавливает прерванную фоновую задачу, а не повторяет её автоматически. Прежде чем продолжать такую задачу, проверь, успел ли последний шаг что-либо изменить во внешнем сервисе. Новые задания других задач сохраняются в очереди.
+Run only one Hamdam instance per database. After a crash and restart, Hamdam stops the interrupted background task instead of automatically retrying it. Before continuing such a task, check whether the last step already changed anything in an external service. New runs belonging to other tasks remain queued.
 
-`docker compose ps` показывает проверку готовности. `curl -f http://127.0.0.1:8080/healthz` проверяет лишь доступность HTTP и SQLite, не авторизацию, Telegram, браузер или ключи моделей. При `unhealthy` проверь логи и том данных; проверка сама по себе не перезапускает контейнер.
+`docker compose ps` shows the readiness check. `curl -f http://127.0.0.1:8080/healthz` checks only HTTP and SQLite availability, not authentication, Telegram, browser access, or model API keys. If the container is `unhealthy`, check its logs and data volume; the health check itself does not restart the container.
 
-Для закрытого Linux-стенда оставь опубликованный порт только на loopback и не передавай Hamdam сокет Docker. Перед обновлением останови единственный экземпляр и сделай резервную копию всего тома в приватное хранилище; ключ шифрования храни отдельно и не в образе. Проверь восстановление на новом томе с тестовыми данными. Не используй реальные аккаунты в пилоте, пока запуск, восстановление и изоляция не проверены на выбранном хосте.
+For a private Linux staging environment, bind the published port to loopback only and do not expose the Docker socket to Hamdam. Before an update, stop the single instance and back up the entire volume to private storage; keep the encryption key separately, outside the image. Verify restoration on a new volume using test data. Do not use real accounts in a pilot until startup, recovery, and isolation have been verified on the selected host.
 
-### С телефона и внутри Telegram через Tailscale Funnel
+### Access from your phone or Telegram with Tailscale Funnel
 
 ```bash
 tailscale funnel --bg 8080
 ```
 
-Tailscale покажет адрес вида `https://laptop.tailnet.ts.net`. Впиши его в `.env` в `APP_URL` и `HAMDAM_PUBLIC_URL`, перезапусти (`docker compose up -d --force-recreate`) и открывай Hamdam по этому адресу везде. Адрес виден из интернета, поэтому пароль нужен надёжный (не меньше 12 символов).
+Tailscale displays an address such as `https://laptop.tailnet.ts.net`. Put it in `.env` as both `APP_URL` and `HAMDAM_PUBLIC_URL`, restart the app (`docker compose up -d --force-recreate`), and use that address to open Hamdam from anywhere. The address is publicly accessible on the Internet, so use a strong password (at least 12 characters).
 
-### На Windows
+### Windows setup
 
-Поставь `Git.Git`, `Docker.DockerDesktop` и `Tailscale.Tailscale` через `winget install -e --id ...`, перезагрузись, прими условия Docker Desktop и включи в его настройках «Start Docker Desktop when you sign in». Дальше те же команды в PowerShell (`copy .env.example .env` вместо `cp`). Чтобы ноутбук на зарядке не засыпал с закрытой крышкой:
+Install `Git.Git`, `Docker.DockerDesktop`, and `Tailscale.Tailscale` using `winget install -e --id ...`, restart the laptop, accept Docker Desktop's terms, and enable Start Docker Desktop when you sign in in its settings. Run the same setup commands in PowerShell (`copy .env.example .env` rather than `cp`). To keep a plugged-in laptop awake while the lid is closed:
 
 ```powershell
 powercfg /change standby-timeout-ac 0
@@ -174,54 +174,54 @@ powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
 powercfg /setactive SCHEME_CURRENT
 ```
 
-### Ноутбук как сервер
+### Using the laptop as a server
 
-- Отключи сон при закрытой крышке, когда ноутбук на зарядке.
-- Docker поднимает контейнер сам после перезагрузки (`restart: unless-stopped`).
-- Если ноутбук был выключен утром, бриф придёт, как только он включится (до полудня).
-- База и профиль браузера лежат в томе `hamdam-data`. Бэкап: `docker compose cp hamdam:/data ./backup`.
-- Ключ хранилища (`HAMDAM_VAULT_KEY`) храни отдельно от бэкапа, например в менеджере паролей. Без ключа сохранённые логины не открыть, а бэкап без ключа бесполезен для вора.
+- Disable sleep when closing the lid while connected to power.
+- Docker automatically starts the container after a reboot (`restart: unless-stopped`).
+- If the laptop was off in the morning, the briefing arrives when the laptop is turned on (before noon).
+- The database and browser profile are stored in the `hamdam-data` volume. Backup command: `docker compose cp hamdam:/data ./backup`.
+- Store the vault key (`HAMDAM_VAULT_KEY`) separately from the backup, for example in a password manager. Without the key, saved credentials cannot be opened, reducing the risk from a stolen backup.
 
-## Для разработки
+## Development
 
 ```bash
 npm install
 cp .env.example .env
-npm run user -- you@example.com "Имя"
+npm run user -- you@example.com "Your Name"
 npm run dev        # http://127.0.0.1:8080
-npm test           # тесты с поддельной моделью
+npm test           # tests use a mock model
 npm run typecheck
 ```
 
-Меняешь схему в `src/db/schema.ts` → `npm run db:generate` создаёт миграцию в `drizzle/`. Миграции применяются сами при старте.
+After changing the schema in `src/db/schema.ts`, run `npm run db:generate` to create a migration in `drizzle/`. Migrations are applied automatically at startup.
 
-## Где что лежит
+## Project structure
 
-- `src/ai/`: агент, инструкции, политика подтверждений, инструменты.
-- `src/chat/`: хранение разговоров и один ход разговора.
-- `src/tasks.ts`: задачи, брифы, отчёты, бюджет запусков.
-- `src/vault/`: шифрование, коды 2FA, сайты и логины.
-- `src/browser/`: браузер (Playwright), проверки адресов и кнопок.
-- `src/google/`: подключение Google, Gmail, календарь и Drive.
-- `src/plugins/`: каталог плагинов, MCP-серверы и их инструменты.
-- `src/push.ts`: уведомления на телефон.
-- `src/usage.ts`: расходы и дневной лимит.
-- `src/style.ts`: стиль письма.
-- `src/channels.ts`: каналы.
-- `src/rules.ts`, `src/ai/leaks.ts`: постоянные правила и проверка утечек.
-- `src/workers/`: очередь запусков и фоновые исполнители.
-- `src/scheduler/`: бриф, проверки, рутины, тихие часы.
-- `src/web/`: страницы и маршруты.
-- `tests/`: тесты.
+- `src/ai/`: Agent, instructions, approval policy, and tools.
+- `src/chat/`: Conversation storage and single-turn execution.
+- `src/tasks.ts`: Tasks, briefs, reports, and run budgets.
+- `src/vault/`: Encryption, 2FA codes, websites, and credentials.
+- `src/browser/`: Browser (Playwright), address and button checks.
+- `src/google/`: Google connectivity, Gmail, Calendar, and Drive.
+- `src/plugins/`: Plugin catalog, MCP servers, and their tools.
+- `src/push.ts`: Mobile notifications.
+- `src/usage.ts`: Costs and daily limits.
+- `src/style.ts`: Writing style.
+- `src/channels.ts`: Channels.
+- `src/rules.ts`, `src/ai/leaks.ts`: Standing rules and leak checks.
+- `src/workers/`: Run queue and background workers.
+- `src/scheduler/`: Briefings, checks, routines, and quiet hours.
+- `src/web/`: Pages and routes.
+- `tests/`: Tests.
 
-### Экономный режим Claude Haiku 5.5
+### Cost-efficient Claude Haiku 5.5 mode
 
-Выбери **Claude Haiku 5.5** основной и быстрой моделью и задай свой дневной лимит в **Расходах**. Ключ остаётся в локальном `.env`. Пустой лимит или $0 останавливает платные запросы Haiku, в том числе чат. Другие провайдеры и транскрибация не входят в этот лимит. В новых конфигурациях Haiku выбран по умолчанию для обеих ролей. Hamdam не перезаписывает уже сохранённый выбор модели или строки в существующем `.env`.
+Select **Claude Haiku 5.5** as both the main and fast model, then set your daily limit under **Costs (Расходы)**. The key remains in your local `.env`. An empty limit or $0 stops paid Haiku requests, including chat. Other providers and transcription are not included in this limit. New configurations use Haiku by default for both roles. Hamdam does not overwrite existing saved model preferences or lines in an existing `.env`.
 
-- Перед каждым вызовом Messages API, включая шаги с инструментами, Hamdam отправляет итоговый вход в бесплатный `count_tokens`. Если оценка выше 60 000, он пытается дополнительно сократить старые завершённые ходы и пересчитывает. Если вход всё ещё велик, содержит слишком большой новый файл, либо счётчик недоступен, запрос на генерацию блокируется. 60 000 оставляет запас до 100 000: по документации токен-счётчик оценивает, а не сертифицирует итоговый счёт. При активном подписанном размышлении одного цикла старый префикс не пересобирается на ходу по результату подсчёта.
-- Старые завершённые ходы передаются короткими выдержками без отдельного платного пересказа, архив на диске не меняется. Результаты инструментов ограничены текстовыми фрагментами; от браузера передаётся текст, не изображения. В подсказку попадают только подходящие по словам заметки с источником/подтверждением. Для однозначных вопросов о памяти доступны только инструменты поиска; неоднозначные задачи оставляют нужный агенту набор. Кэшируется постоянная часть инструкций после стабильного набора инструментов; задачи, персональные правила, память и часы идут после неё. Если префикс короче 512 токенов, Anthropic его не кэширует.
-- Мышление low, medium для длинных брифов исполнителя, ответ до 2048 токенов вместе с мышлением. Лимит не заменяет правила подтверждения действий. Прямой вызов временно держит резерв до $0.631 (максимальная тарификация, не плата); при подтверждённом результате расход вычисляется по фактическому usage. Неизвестный результат не освобождает резерв даже на следующий день. Дневной лимит относится к запуску запроса по часам владельца, а не ко времени появления счёта у провайдера.
-- `HAMDAM_BATCH_MORNING_BRIEF=1` включает **отложенную, текстовую** сводку по открытым задачам главного чата вместо обычного утреннего брифа. В пакет не входят инструменты, личные каналы, почта и браузер. Задачи по расписанию, которым нужны инструменты, остаются обычными. Отложенная сводка может не успеть к утру; истёкший день не рассылается как свежий. Повтор неопределённого POST не отправляется. По умолчанию выключено. Не включает платный режим само по себе: требуются локальный ключ и дневной лимит.
-- В **Расходах** видны день, 7 дней, вход, запись и чтение кэша, выход и цена. Средний вход и доля кэша считаются по реальным полученным метрикам; до первого ответа вместо цифр будет надпись «неизвестна».
+- Before every Messages API call, including tool steps, Hamdam sends the final input to the free `count_tokens` endpoint. If the estimate exceeds 60,000 tokens, it attempts to shorten older completed turns further and counts again. If the input is still too large, contains an oversized new file, or the counter is unavailable, the generation request is blocked. 60,000 leaves headroom below 100,000: the documentation specifies that the token counter estimates, rather than certifies, the final count. During active signed thinking within a single loop, the existing prefix is not reconstructed mid-run in response to a count.
+- Older completed turns are included as short excerpts without a separate paid summary call, and the on-disk archive remains unchanged. Tool results are limited to text excerpts; browser output includes text rather than images. Only notes matching the query's words and containing a source or confirmation are included in the prompt. Unambiguous memory questions have access only to search tools; for ambiguous tasks, the agent retains the tools it needs. The permanent instruction block is cached after the stable tool definitions; tasks, personal rules, memory, and the current time follow it. Anthropic does not cache a prefix shorter than 512 tokens.
+- Thinking effort is set to low, or medium for long task briefs; responses are limited to 2,048 tokens including thinking. The budget does not replace action-approval rules. A direct call temporarily reserves up to $0.631 (maximum chargeable amount, not a fee); once a result is confirmed, spending is calculated from actual usage. Unknown outcomes do not release the reservation, even the next day. The daily limit applies when the request starts according to the owner's clock, not when the provider's billing entry appears.
+- `HAMDAM_BATCH_MORNING_BRIEF=1` enables a **deferred, text-only** summary of the main chat's open tasks instead of the usual morning briefing. The batch excludes tools, private channels, email, and browser activities. Scheduled tasks that need tools continue using normal requests. The deferred briefing may not be ready by morning; expired briefings are not sent as fresh updates. An ambiguous POST result is not retried. Disabled by default. The setting does not enable paid usage on its own: a local key and a daily budget are required.
+- **Costs (Расходы)** displays one-day, seven-day, and thirty-day spending, input tokens, cache writes and reads, output tokens, and price. Average input size and cache share are calculated from actual usage metrics; until the first response, they display "Unknown" (неизвестна).
 
-Официальные источники: [цены](https://platform.claude.com/docs/en/about-claude/pricing), [count_tokens](https://platform.claude.com/docs/en/api/messages/count_tokens), [кэш](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [мышление](https://platform.claude.com/docs/en/build-with-claude/thinking), [пакеты](https://platform.claude.com/docs/en/build-with-claude/batch-processing).
+Official references: [pricing](https://platform.claude.com/docs/en/about-claude/pricing), [token counting](https://platform.claude.com/docs/en/api/messages/count_tokens), [prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [extended thinking](https://platform.claude.com/docs/en/build-with-claude/thinking), and [batch processing](https://platform.claude.com/docs/en/build-with-claude/batch-processing).
